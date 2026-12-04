@@ -432,7 +432,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
         <tr><td>Token from agent to Gateway</td><td>The agent's own client-credentials token works. Forward the user's JWT instead if you want per-user Policy rules</td><td>Must be the user's Cognito JWT, forwarded by the agent, so the Lambda knows who is calling</td><td>User JWT in user sessions; client credentials for jobs</td></tr>
         <tr><td>Rotation</td><td>Password every 90 days; tokens already issued expire within the hour</td><td>Rotate the KMS key on your schedule: add the new public key to Arango before switching the Lambda to it</td><td>Both</td></tr>
         <tr><td>Per-user enforcement</td><td>AgentCore Policy only; Arango RBAC and logs see the service user</td><td>Arango RBAC and Arango logs per user, plus AgentCore Policy</td><td>Per user wherever a user is present</td></tr>
-        <tr><td>Available</td><td>AMP and EKS today</td><td>Self-managed EKS only. AMP does not trust customer-supplied keys (confirmed by Arango)</td><td>Same as per user: on AMP, service account only</td></tr>
+        <tr><td>Available</td><td>AMP and EKS today</td><td>Self-managed EKS only. AMP does not trust customer-supplied keys</td><td>Same as per user: on AMP, service account only</td></tr>
       </tbody>
     </table>
     </div>
@@ -776,7 +776,7 @@ def handler(event, context):
         token = service_token()
     out["mcp"]["transformedGatewayRequest"]["headers"] = {"Authorization": f"Bearer {token}"}
     return out`},
-perUserSetup:{label:'Per-user mode: signing key, Arango trust and user provisioning',note:'Self-managed EKS only: AMP does not trust customer-supplied keys (confirmed by Arango). Give each provisioned user a long random password that nobody uses, so the account can\'t be logged into with an empty one.',code:
+perUserSetup:{label:'Per-user mode: signing key, Arango trust and user provisioning',note:'Self-managed EKS only: AMP does not trust customer-supplied keys. Give each provisioned user a long random password that nobody uses, so the account can\'t be logged into with an empty one.',code:
 `# 1. Signing key in KMS (private key never leaves KMS)
 aws kms create-key --key-spec ECC_NIST_P256 --key-usage SIGN_VERIFY \\
   --description arango-user-jwt
