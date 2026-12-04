@@ -510,7 +510,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
   <!-- OPEN QUESTIONS -->
   <section id="open">
     <h2>V1 assumptions &amp; open questions</h2>
-    <p class="sub">Built from public documentation plus answers from Arango experts (December 2026). Three questions are still open with Arango; each shows the working assumption this draft uses.</p>
+    <p class="sub">As of December 2026. Three questions are still open with Arango; each shows the working assumption this draft uses.</p>
     <h3>Open questions</h3>
     <ol class="oq">
       <li><b>Does the Arango MCP Server have a tool for calling AutoRAG?</b> The public Arango MCP Server documents four AQL tools: <code>get-aql-manual</code>, <code>fetch-schemas</code>, <code>read-documents-with-filter</code>, and <code>execute-aql-query</code>, and no AutoRAG tool. Arango marketing mentions "AutoGraph MCPs".<span class="asm"><b>Assumption:</b> No. AutoRAG is reachable only through its REST API or the Arango AI SDK, so Pattern A registers it as an OpenAPI target. If a first-party AutoRAG MCP tool exists or is planned, Pattern A could use an MCP server target instead.</span></li>
