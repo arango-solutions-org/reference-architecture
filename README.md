@@ -6,7 +6,7 @@ Reference architectures that show how to connect Arango to AI and cloud platform
 
 | Folder | Architecture | Summary |
 | --- | --- | --- |
-| [`aws_agentcore_arango/`](aws_agentcore_arango/) | [AgentCore + Arango AutoRAG](aws_agentcore_arango/refarch--aws-agentcore-arango.html) | Connect an Amazon Bedrock AgentCore agent to Arango AutoRAG and the Arango MCP server, with Arango running on AWS, so agents give grounded, cited answers from an Arango knowledge graph. |
+| [`aws_agentcore_arango/`](aws_agentcore_arango/) | [AgentCore + Arango.ai](aws_agentcore_arango/refarch--aws-agentcore-arango.html) | Connect an Amazon Bedrock AgentCore agent to Arango.ai and the Arango MCP server, with Arango running on AWS, so agents give grounded, cited answers from an Arango knowledge graph. |
 
 ## Viewing a page
 
