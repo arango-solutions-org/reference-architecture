@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-host="amp">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentCore + Arango.ai</title>
-<meta name="description" content="Reference architecture: connecting an Amazon Bedrock AgentCore agent to Arango.ai and the Arango MCP server, with Arango running on AWS.">
+<meta name="description" content="Reference architecture: connecting an Amazon Bedrock AgentCore agent to Arango.ai (AutoGraph and AutoRAG) and the Arango MCP server, with Arango running on AWS.">
 <style>
 :root{
   --bg:#f7f8f6; --surface:#ffffff; --surface-2:#f0f2ee; --ink:#18201a; --ink-2:#4a554d; --ink-3:#7a857d;
@@ -70,6 +70,8 @@ h1 .aws{color:var(--aws)} h1 .ar{color:var(--arango)}
 .intro-list li{font-size:15.5px;color:var(--ink-2);padding-left:18px;position:relative}
 .intro-list li::before{content:"";position:absolute;left:2px;top:.62em;width:7px;height:7px;border-radius:2px;background:var(--arango)}
 .intro-list b{color:var(--ink)}
+.h-note{color:var(--ink-3)}
+html[data-host="amp"] .h-eks, html[data-host="eks"] .h-amp{display:none}
 .h-sm{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-3);margin:28px 0 10px;font-weight:700}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
@@ -107,7 +109,6 @@ svg.arch{width:100%;min-width:980px;height:auto;display:block}
 svg .zone{stroke-width:1.5;cursor:pointer;transition:stroke-width .15s}
 svg .zone:hover{stroke-width:3}
 svg .zone.sel{stroke-width:3.5}
-svg .z-user{fill:var(--surface-2);stroke:var(--line-2)}
 svg .z-region{fill:var(--region-soft);stroke:var(--region);stroke-dasharray:6 4}
 svg .z-account{fill:var(--account-soft);stroke:var(--account)}
 svg .z-ac{fill:var(--surface);stroke:var(--aws-line);stroke-dasharray:5 4}
@@ -146,11 +147,15 @@ svg .pat-a, svg .pat-b{transition:opacity .2s}
 svg[data-pattern="A"] .pat-b{opacity:.13}
 svg[data-pattern="B"] .pat-a{opacity:.13}
 svg[data-pattern="A"] .pat-b, svg[data-pattern="B"] .pat-a{pointer-events:none}
-/* the bridge (B) and the interceptor Lambda (A) share one slot: show only the active one */
-svg[data-pattern="A"] .node[data-id="bridge"], svg[data-pattern="B"] .node[data-id="interceptor"], svg[data-pattern="A"] #e7c{display:none}
+/* the interceptor Lambda (A) and the Runtime ENIs (B) share one VPC slot, and the bridge exists only in B: show only the active pattern's pieces */
+svg[data-pattern="A"] .node[data-id="bridge"], svg[data-pattern="A"] .node[data-id="eni"], svg[data-pattern="B"] .node[data-id="interceptor"],
+svg[data-pattern="A"] #e7c, svg[data-pattern="A"] #e7d, svg[data-pattern="A"] #e7e,
+svg[data-pattern="B"] #e6c, svg[data-pattern="B"] #e6d, svg[data-pattern="B"] #e6e, svg[data-pattern="B"] .elabel.pat-a{display:none}
+svg use.usr{color:var(--ink)}
 svg[data-qtype="ont"] .node[data-id="autorag"], svg[data-qtype="ont"] .node[data-id="autograph"]{opacity:.35}
 svg[data-qtype="ont"] #e7g, svg[data-qtype="ont"] #e8, svg[data-qtype="ont"] #e8r, svg[data-qtype="ont"] #e8c, svg[data-qtype="ont"] #e9{opacity:.15}
 svg[data-qtype="rag"] #e8d{opacity:.3}
+svg[data-qtype="ont"] .elabel.q-rag{opacity:.2}
 svg[data-qtype="ont"] #e8b{stroke-dasharray:none}
 svg[data-qtype="ont"] .badge[data-step="9"]{display:none}
 .diagram-foot{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;padding:10px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--ink-3)}
@@ -162,30 +167,31 @@ svg[data-qtype="ont"] .badge[data-step="9"]{display:none}
 /* popover */
 .pop{position:fixed;z-index:50;width:460px;max-width:calc(100vw - 24px);max-height:min(76vh,720px);overflow:auto;background:var(--surface);border:1px solid var(--line-2);border-radius:12px;box-shadow:var(--pop-shadow);padding:18px 18px 16px;display:none}
 .pop.open{display:block}
-.pop .x{position:sticky;top:0;float:right;margin:-6px -6px 0 8px;width:30px;height:30px;border-radius:8px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);cursor:pointer;font-size:16px;line-height:1}
-.pop .x:hover{color:var(--ink);border-color:var(--ink-3)}
-.pop .head{display:flex;gap:12px;align-items:center;margin-bottom:8px}
-.pop .head svg{width:40px;height:40px;flex:none;border-radius:6px}
-.pop .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:4px;margin-bottom:4px}
+.pop:focus{outline:none}
+:is(.pop,.pd) .x{position:sticky;top:0;float:right;margin:-6px -6px 0 8px;width:30px;height:30px;border-radius:8px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);cursor:pointer;font-size:16px;line-height:1}
+:is(.pop,.pd) .x:hover{color:var(--ink);border-color:var(--ink-3)}
+:is(.pop,.pd) .head{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+:is(.pop,.pd) .head svg{width:40px;height:40px;flex:none;border-radius:6px}
+:is(.pop,.pd) .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:4px;margin-bottom:4px}
 .tag.aws{background:var(--aws-soft);color:var(--aws);border:1px solid var(--aws-line)}
 .tag.ar{background:var(--arango-soft);color:var(--arango);border:1px solid var(--arango-line)}
 .tag.vpc{background:var(--vpc-soft);color:var(--vpc);border:1px solid var(--vpc-line)}
 .tag.mut{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--line-2)}
 .tag.step{background:var(--hl-soft);color:var(--ink);border:1px solid var(--hl)}
-.pop h3{margin:0;font-size:18px;line-height:1.25}
-.pop p{margin:0 0 10px;color:var(--ink-2);font-size:14px}
-.pop h4{margin:14px 0 6px;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-3)}
-.pop ul{margin:0;padding-left:18px;font-size:14px;color:var(--ink-2)}
-.pop li{margin:4px 0}
-.pop .links a{display:block;font-size:13.5px;margin:3px 0}
-.pop .chiplinks{display:flex;flex-wrap:wrap;gap:6px}
-.pop .chiplinks button{border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer}
-.pop .chiplinks button:hover{border-color:var(--ink-3)}
-.pop .cogq{margin:12px 0 4px;padding:8px 12px;border-left:3px solid var(--hl, #e0a800);background:var(--surface-2);border-radius:0 6px 6px 0;font-size:13px;font-style:italic;color:var(--ink-2)}
-.pop .foot{font-size:12.5px;color:var(--ink-3);border-top:1px dashed var(--line-2);padding-top:8px;margin-top:12px}
-.pop .nav{display:flex;justify-content:space-between;gap:8px;margin-top:14px}
-.pop .nav button{border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer}
-.pop .nav button:disabled{opacity:.4;cursor:default}
+:is(.pop,.pd) h3{margin:0;font-size:18px;line-height:1.25}
+:is(.pop,.pd) p{margin:0 0 10px;color:var(--ink-2);font-size:14px}
+:is(.pop,.pd) h4{margin:14px 0 6px;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-3)}
+:is(.pop,.pd) ul{margin:0;padding-left:18px;font-size:14px;color:var(--ink-2)}
+:is(.pop,.pd) li{margin:4px 0}
+:is(.pop,.pd) .links a{display:block;font-size:13.5px;margin:3px 0}
+:is(.pop,.pd) .chiplinks{display:flex;flex-wrap:wrap;gap:6px}
+:is(.pop,.pd) .chiplinks button{border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer}
+:is(.pop,.pd) .chiplinks button:hover{border-color:var(--ink-3)}
+:is(.pop,.pd) .cogq{margin:12px 0 4px;padding:8px 12px;border-left:3px solid var(--hl, #e0a800);background:var(--surface-2);border-radius:0 6px 6px 0;font-size:13px;font-style:italic;color:var(--ink-2)}
+:is(.pop,.pd) .foot{font-size:12.5px;color:var(--ink-3);border-top:1px dashed var(--line-2);padding-top:8px;margin-top:12px}
+:is(.pop,.pd) .nav{display:flex;justify-content:space-between;gap:8px;margin-top:14px}
+:is(.pop,.pd) .nav button{border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer}
+:is(.pop,.pd) .nav button:disabled{opacity:.4;cursor:default}
 .snip{margin:8px 0 4px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .snip .bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:var(--surface-2);border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-2);font-weight:600}
 .snip .copy{border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:6px;padding:2px 10px;font-size:12px;cursor:pointer}
@@ -248,6 +254,47 @@ svg[data-qtype="ont"] .badge[data-step="9"]{display:none}
 #open h3{margin:28px 0 10px;font-size:16px}
 .src{columns:2;column-gap:28px;font-size:13.5px;padding-left:18px}
 .src li{margin:4px 0;break-inside:avoid}
+/* ingest diagram (static) */
+svg.ingest .node, svg.ingest .zone, svg.ingest .badge{cursor:default}
+svg.ingest .zone:hover{stroke-width:1.5}
+svg.ingest .badge:hover circle{fill:var(--ink)}
+.ingest-steps{list-style:none;counter-reset:s;display:grid;grid-template-columns:repeat(3,1fr);gap:12px 28px;margin:0;padding:16px 18px;border-top:1px solid var(--line);font-size:14px;color:var(--ink-2)}
+.ingest-steps li{position:relative;padding-left:30px}
+.ingest-steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:11px;font-weight:700;display:grid;place-items:center}
+.ingest-steps li.llm::before{content:"";background:none;border-top:2px dashed var(--ink-3);border-radius:0;height:0;top:10px}
+.ingest-steps b{color:var(--ink)}
+/* print / export to PDF: the diagrams get landscape pages, the pop-up content is expanded into an appendix */
+.print-only{display:none}
+.pd{border-top:1px solid var(--line);padding:14px 0 10px}
+.pd-h{font-size:17px;margin:26px 0 8px}
+@page{size:letter portrait;margin:14mm 12mm}
+@page wide{size:letter landscape;margin:9mm}
+@media print{
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{background:#fff}
+  header.top nav,.theme-btn,.toolbar,.player,.pop,#diagram .sub,.h-note{display:none !important}
+  .print-only{display:block}
+  .wrap,.wide{max-width:none;padding:0}
+  .hero{padding-top:8px}
+  #diagram,#ingest{page:wide;break-before:page;break-after:page;margin:0 !important;padding:0;border:0}
+  #diagram>div:first-child,#ingest>div:first-child{max-width:none !important}
+  .canvas{box-shadow:none}
+  .svg-scroll{overflow:visible}
+  svg.arch{min-width:0}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .kpi,.card,.opt,.oq li,tr,.pd .head,.ingest-steps li{break-inside:avoid}
+  h2,h3,h4,.pd-h{break-after:avoid}
+  .tbl-wrap{overflow:visible}
+  .ingest-steps{font-size:11.5px;gap:8px 22px;padding:10px 14px}
+  .diagram-foot{font-size:10.5px;padding:6px 14px}
+  .tbl{font-size:11.5px}
+  .tbl th,.tbl td{padding:6px 8px}
+  .snip pre{max-height:none;overflow:visible;white-space:pre-wrap;word-break:break-word}
+  code,pre{font-size:10px}
+  .pd .x,.pd .copy,.pd .nav,.pd .chiplinks,.pd h4:has(+ .chiplinks){display:none}
+  .pd .links a{display:inline;margin-right:14px}
+  a{color:inherit}
+}
 footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px solid var(--line);margin-top:20px}
 @media (max-width:1060px){
   .kpis{grid-template-columns:repeat(2,1fr)}
@@ -283,6 +330,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
 <symbol id="i-elb" viewBox="0 0 64 64"><g id="elb-Icon-Architecture/48/Arch_Elastic-Load-Balancing_48" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd"> <g id="elb-Icon-Architecture-BG/48/Networking-Content-Delivery" fill="#8C4FFF"> <rect id="elb-Rectangle" x="0" y="0" width="64" height="64"></rect> </g> <path d="M23.5,42 C17.71,42 13,37.29 13,31.5 C13,25.71 17.71,21 23.5,21 C29.29,21 34,25.71 34,31.5 C34,37.29 29.29,42 23.5,42 M48,48 C48,49.654 46.654,51 45,51 C43.346,51 42,49.654 42,48 C42,46.346 43.346,45 45,45 C46.654,45 48,46.346 48,48 M45,13 C46.654,13 48,14.346 48,16 C48,17.654 46.654,19 45,19 C43.346,19 42,17.654 42,16 C42,14.346 43.346,13 45,13 M48,29 C49.654,29 51,30.346 51,32 C51,33.654 49.654,35 48,35 C46.346,35 45,33.654 45,32 C45,30.346 46.346,29 48,29 M35.901,33 L43.102,33 C43.565,35.279 45.586,37 48,37 C50.757,37 53,34.757 53,32 C53,29.243 50.757,27 48,27 C45.586,27 43.565,28.721 43.102,31 L35.975,31 C35.916,29.541 35.614,28.146 35.096,26.856 L42.799,20.467 C43.466,20.797 44.206,21 45,21 C47.757,21 50,18.757 50,16 C50,13.243 47.757,11 45,11 C42.243,11 40,13.243 40,16 C40,17.224 40.459,18.331 41.191,19.201 L34.172,25.024 C31.977,21.42 28.021,19 23.5,19 C16.607,19 11,24.607 11,31.5 C11,38.393 16.607,44 23.5,44 C27.743,44 31.493,41.871 33.754,38.629 L41.191,44.799 C40.459,45.669 40,46.776 40,48 C40,50.757 42.243,53 45,53 C47.757,53 50,50.757 50,48 C50,45.243 47.757,43 45,43 C44.206,43 43.466,43.203 42.799,43.533 L34.77,36.873 C35.344,35.673 35.736,34.373 35.901,33" id="elb-Elastic-Load-Balancing_Icon_48_Squid" fill="#FFFFFF"></path> </g></symbol>
 <symbol id="i-arango" viewBox="0 0 64 64"><rect width="64" height="64" fill="#3F7F2A"/><g stroke="#fff" stroke-width="3" fill="none"><line x1="19" y1="22" x2="44" y2="18"/><line x1="19" y1="22" x2="29" y2="44"/><line x1="44" y1="18" x2="29" y2="44"/><line x1="29" y1="44" x2="48" y2="47"/></g><g fill="#fff"><circle cx="19" cy="22" r="6"/><circle cx="44" cy="18" r="6"/><circle cx="29" cy="44" r="6"/><circle cx="48" cy="47" r="5"/></g></symbol>
 <symbol id="i-lambda" viewBox="0 0 64 64"><rect width="64" height="64" fill="#ED7100"/><path d="M17 50h8.5l6.6-14.2L38.9 50H47L33.2 20.7C32.2 18.6 30.8 15 27 15h-5v5h3.6c1.6 0 2.3.7 2.9 2l1.9 4.1Z" fill="#fff"/></symbol>
+<symbol id="i-docs" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M22 8h20l10 10v30H22z"/><path d="M42 8v10h10"/><path d="M22 16h-8v40h30v-8"/><path d="M29 28h16M29 36h16"/></g></symbol>
 <marker id="arr"viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
 </defs></svg>
 
@@ -290,9 +338,10 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
   <div class="wrap topbar">
     <span>Arango Reference Architecture · V1 draft</span>
     <nav>
-      <a href="#diagram">Architecture</a><a href="#patterns">Patterns</a><a href="#why">Why</a>
+      <a href="#diagram">Architecture</a><a href="#ingest">Ingest</a><a href="#patterns">Patterns</a><a href="#why">Why</a>
       <a href="#security">Security</a><a href="#open">Open questions</a><a href="#sources">Sources</a>
     </nav>
+    <button class="theme-btn" id="pdfBtn" type="button" title="Opens the print dialog with a page layout: choose Save as PDF">Export PDF</button>
     <button class="theme-btn" id="themeBtn" type="button">Theme</button>
   </div>
 </header>
@@ -305,13 +354,14 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
     <ul class="intro-list">
       <li><b>Who it's for:</b> platform and AI teams building production agents on AWS, whose questions span connected data rather than just similar text.</li>
       <li><b>What it delivers:</b> graph-aware, multi-hop retrieval with citations, exposed to the agent as ordinary MCP tools, with no retrieval glue code.</li>
-      <li><b>How it works:</b> the agent runs on AgentCore Runtime and reaches Arango through AgentCore Gateway. Traffic stays private over AWS PrivateLink.</li>
-      <li><b>Where Arango runs:</b> Arango on AWS, either managed by Arango (AMP) or self-managed on Amazon EKS.</li>
+      <li><b>What Arango.ai is:</b> Arango's AI technology, in two halves. <b>AutoGraph</b> is the ingest half: it turns enterprise content into the Context Graph. <b>AutoRAG</b> is the answering half: it retrieves from that graph and writes the cited answer.</li>
+      <li><b>How it works:</b> the agent runs on AgentCore Runtime and reaches Arango through AgentCore Gateway. <span class="h-amp">Traffic stays private over AWS PrivateLink.</span><span class="h-eks">Traffic stays private inside your own VPC, through an internal load balancer.</span></li>
+      <li><b>Where Arango runs:</b> Arango on AWS, either managed by Arango (AMP) or self-managed on Amazon EKS. <span class="h-note">This page is showing <span class="h-amp">the Arango Managed Platform</span><span class="h-eks">self-managed on EKS</span>; the <a href="#diagram">Hosting switch</a> changes it.</span></li>
     </ul>
 
     <div class="h-sm">What you get</div>
     <div class="kpis">
-      <div class="kpi"><b>No glue code for retrieval</b><span>Gateway turns the Arango.ai REST API into an MCP tool from its OpenAPI schema.</span></div>
+      <div class="kpi"><b>No retrieval code</b><span>Gateway turns the AutoRAG REST API into an MCP tool from its OpenAPI schema.</span></div>
       <div class="kpi"><b>Better answers to hard questions</b><span>Graph-aware, multi-hop retrieval with citations, beyond vector similarity alone.</span></div>
       <div class="kpi"><b>Private by default</b><span>Gateway → VPC Lattice → PrivateLink (AMP) or an internal NLB (EKS). No public database endpoint.</span></div>
       <div class="kpi"><b>Governed end to end</b><span>Cedar policies on every tool call, plus Arango RBAC on every query.</span></div>
@@ -322,7 +372,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
   <section id="diagram" class="wide" style="border-top:0;margin-top:36px">
     <div style="max-width:1208px;margin:0 auto">
       <h2>Architecture</h2>
-      <p class="sub">Switch <b>Question type</b> between complex, multi-hop questions answered by Arango.ai and simple questions answered by a fixed, parameterized AQL traversal. Switch <b>Hosting</b> between the Arango Managed Platform and self-managed Arango on Amazon EKS, and <b>Pattern</b> between the two Gateway integrations. Click any component, container, numbered step or connecting line for details and configuration snippets. Use the player to walk through a request at your own pace. The example question is <i>“Which suppliers of the AR3 drone's flight controller are exposed to the Q3 port delays, and what do our contracts say about penalties?”</i> The Simple Ontology example is <i>“Which suppliers make parts for the AR3 drone's flight controller?”</i>: one deterministic traversal, run through the MCP bridge (Pattern B) and the Arango MCP Server instead of Arango GraphRAG.</p>
+      <p class="sub">Switch <b>Question type</b> between complex, multi-hop questions answered by AutoRAG and simple, structured questions answered by a fixed, parameterized AQL traversal. Switch <b>Hosting</b> between the Arango Managed Platform and self-managed Arango on Amazon EKS, and <b>Pattern</b> between the two Gateway integrations. Click any component, container, numbered step or connecting line for details and configuration snippets. Use the player to walk through a request at your own pace. The example question is <i>“Which suppliers of the AR3 drone's flight controller are exposed to the Q3 port delays, and what do our contracts say about penalties?”</i> The Deterministic Graph Traversal example is <i>“Which suppliers make parts for the AR3 drone's flight controller?”</i>: one fixed traversal, run through the MCP bridge (Pattern B) and the Arango MCP Server instead of AutoRAG.</p>
     </div>
     <div class="canvas">
       <div class="toolbar">
@@ -330,7 +380,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
           <span class="tlabel">Question type</span>
           <div class="seg" role="group" aria-label="Question type" id="qSeg">
             <button type="button" data-q="rag" aria-pressed="true">Complex GraphRAG</button>
-            <button type="button" data-q="ont" aria-pressed="false">Simple Ontology</button>
+            <button type="button" data-q="ont" aria-pressed="false">Deterministic Graph Traversal</button>
           </div>
           <span class="tlabel" style="margin-left:8px">Hosting</span>
           <div class="seg" role="group" aria-label="Where Arango runs" id="hostSeg">
@@ -339,7 +389,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
           </div>
           <span class="tlabel" style="margin-left:8px">Pattern</span>
           <div class="seg" role="group" aria-label="Integration pattern" id="patSeg">
-            <button type="button" data-pat="A" aria-pressed="true">A · Gateway → Arango.ai API</button>
+            <button type="button" data-pat="A" aria-pressed="true">A · Gateway → AutoRAG API</button>
             <button type="button" data-pat="B" aria-pressed="false">B · Runtime-hosted MCP bridge</button>
           </div>
         </div>
@@ -360,7 +410,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
         <div class="caption" id="caption"><span>Press <b>Play</b> or click a step number to walk through the request. Use the ← / → keys to step.</span></div>
       </div>
       <div class="svg-scroll">
-        <svg class="arch" id="arch" viewBox="0 0 1600 904" data-pattern="A" data-host="amp" data-qtype="rag" role="img" aria-label="Architecture diagram: users, Amazon Cognito, AgentCore, customer VPC and Arango on AWS inside one AWS Region">
+        <svg class="arch" id="arch" viewBox="0 0 1600 904" data-pattern="A" data-host="amp" data-qtype="rag" role="img" aria-label="Architecture diagram: users, a client app, Amazon Cognito, AgentCore, customer VPC and Arango on AWS inside one AWS Region">
           <g id="zones"></g>
           <g id="edges"></g>
           <g id="labels"></g>
@@ -375,6 +425,29 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
     </div>
   </section>
 
+  <!-- INGEST -->
+  <section id="ingest" class="wide">
+    <div style="max-width:1208px;margin:0 auto">
+      <h2>Arango.ai document ingest</h2>
+      <p class="sub">The request flow above reads a Context Graph that already exists. This is how it gets built. AutoGraph, the ingest half of Arango.ai, turns enterprise documents into the graph that AutoRAG and the AQL tools query. It runs ahead of time and again when content changes, never inside an agent request.</p>
+    </div>
+    <div class="canvas">
+      <div class="svg-scroll">
+        <svg class="arch ingest" id="ingestSvg" viewBox="0 0 1600 380" role="img" aria-label="Ingest diagram: documents in Amazon S3 are uploaded by a loader job to the Arango File Manager, built into a Context Graph by AutoGraph and the Importer with Bedrock models, stored in the multi-model core and read by AutoRAG"></svg>
+      </div>
+      <ol class="ingest-steps">
+        <li><b>Collect.</b> Source documents land in an Amazon S3 bucket: PDFs (scanned ones are read with OCR), Office documents, plain text and Markdown.</li>
+        <li><b>Upload.</b> A loader job in the customer VPC, run on S3 events or a schedule, uploads new files to the Arango File Manager under a project and category. It uses the same private path as the agent and an Arango JWT for a user allowed to run builds.</li>
+        <li><b>Build the corpus and pick strategies.</b> AutoGraph embeds each document, links similar documents and clusters them into topic domains. Its RAG Strategizer gives each cluster a partition and a strategy: FullGraphRAG for complex domains, with a generated ontology, or VectorRAG for simpler ones.</li>
+        <li><b>Import.</b> AutoGraph starts the Importer with one job per partition. The Importer chunks the text and, for FullGraphRAG partitions, extracts entities, relationships and communities.</li>
+        <li><b>Store.</b> Chunks, entities, relationships, community summaries and embeddings are written as collections in the multi-model core, with vector indexes. Later changes use incremental insert, update and delete instead of a rebuild.</li>
+        <li><b>Serve.</b> AutoRAG and the AQL tools read that same graph in the request flow above. There is no second copy to keep in sync.</li>
+        <li class="llm"><b>Models.</b> The corpus build and the Importer call the chat and embedding models configured for Arango.ai, shown here on Amazon Bedrock. The Bedrock pop-up in the architecture diagram covers the embeddings shim, the credential and the network path.</li>
+      </ol>
+      <div class="diagram-foot"><div>Illustrative. The S3 bucket and loader job are one way to feed AutoGraph from AWS. AutoGraph Studio (the web interface) and the Arango SDK upload to the File Manager the same way.</div></div>
+    </div>
+  </section>
+
   <div class="wrap">
   <!-- PATTERNS -->
   <section id="patterns">
@@ -383,9 +456,9 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
     <div class="grid2">
       <div class="card rec">
         <h3>A · Gateway OpenAPI target <span class="pill">Recommended</span></h3>
-        <p>Register Arango.ai's <code>graphrag-query</code> endpoint as an <b>OpenAPI target</b>. Gateway generates an MCP tool from the schema. Add the <b>Arango MCP Server</b> as an <b>MCP server target</b> for schema-aware AQL.</p>
+        <p>Register AutoRAG's <code>graphrag-query</code> endpoint as an <b>OpenAPI target</b>. Gateway generates an MCP tool from the schema. Add the <b>Arango MCP Server</b> as an <b>MCP server target</b> for schema-aware AQL.</p>
         <ul>
-          <li>No retrieval code: Arango.ai is exposed from its OpenAPI schema</li>
+          <li>No retrieval code: AutoRAG is exposed from its OpenAPI schema</li>
           <li>Private path with <code>privateEndpoint</code> (VPC Lattice) to the AMP PrivateLink endpoint</li>
           <li>One small Gateway interceptor Lambda supplies the Arango JWT: for a service account, for each user, or both (see <a href="#auth">Gateway → Arango authentication</a>)</li>
           <li>Policy, semantic tool search, and observability on every call</li>
@@ -393,12 +466,12 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
       </div>
       <div class="card">
         <h3>B · Runtime-hosted MCP bridge <span class="pill mut">When you need logic</span></h3>
-        <p>A small MCP server, such as FastMCP, runs on <b>AgentCore Runtime</b> in VPC mode. It wraps Arango.ai and AQL behind curated, domain-specific tools. Gateway fronts it as an MCP target.</p>
+        <p>A small MCP server, such as FastMCP, runs on <b>AgentCore Runtime</b> in VPC mode. It wraps AutoRAG and AQL behind curated, domain-specific tools. Gateway fronts it as an MCP target.</p>
         <ul>
           <li>Mints and refreshes Arango JWTs from Secrets Manager</li>
           <li>Can call per-user tokens, rewrite queries, enforce partitions, and post-process citations</li>
-          <li>Multi-call tools and custom logic around Arango.ai</li>
-          <li>Required for Simple Ontology questions: fixed, parameterized AQL tools that run through the Arango MCP Server</li>
+          <li>Multi-call tools and custom logic around AutoRAG</li>
+          <li>Required for Deterministic Graph Traversal questions: fixed, parameterized AQL tools that run through the Arango MCP Server</li>
           <li>Trade-off: you own and run the code</li>
         </ul>
       </div>
@@ -407,10 +480,10 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
     <table class="tbl">
       <thead><tr><th>Capability</th><th>A · OpenAPI target</th><th>B · MCP bridge</th></tr></thead>
       <tbody>
-        <tr><td>Question type</td><td>Complex GraphRAG (Arango.ai)</td><td>Complex GraphRAG (Arango.ai) and Simple Ontology (fixed AQL traversals through the Arango MCP Server)</td></tr>
+        <tr><td>Question type</td><td>Complex GraphRAG (AutoRAG)</td><td>Complex GraphRAG (AutoRAG) and Deterministic Graph Traversal (fixed AQL traversals through the Arango MCP Server)</td></tr>
         <tr><td>Code to maintain</td><td>Interceptor Lambda for Arango tokens (under 100 lines)</td><td>Small MCP service</td></tr>
         <tr><td>Gateway → Arango credential</td><td>Interceptor Lambda: service-account JWT, per-user JWT, or both</td><td>Bridge code: the same two options</td></tr>
-        <tr><td>Arango.ai retrieval</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>AutoRAG retrieval</td><td>Yes</td><td>Yes</td></tr>
         <tr><td>Run arbitrary AQL via MCP</td><td>Yes (Arango MCP Server as a second Gateway target)</td><td>Yes (expose an AQL tool on the bridge)</td></tr>
         <tr><td>Private connectivity</td><td>Lattice → PrivateLink (AMP) or internal NLB (EKS)</td><td>Runtime VPC ENIs → PrivateLink (AMP) or internal NLB (EKS)</td></tr>
         <tr><td>Central policy &amp; audit</td><td>Gateway + Policy</td><td>Gateway + Policy + custom</td></tr>
@@ -426,13 +499,13 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
       <tbody>
         <tr><td>Who Arango sees</td><td>One service user for every request</td><td>The calling end user</td><td>End users for human callers; the service user for client-credentials callers (scheduled jobs, other services)</td></tr>
         <tr><td>What the Lambda holds</td><td>The service user's password, read from Secrets Manager</td><td>Permission to sign with a KMS ECC P-256 key (<code>kms:Sign</code>). No password; the private key never leaves KMS</td><td>Both</td></tr>
-        <tr><td>Token it injects</td><td>1-hour JWT from <code>POST /_open/auth</code>, cached and renewed about once an hour</td><td>10-minute ES256 JWT naming the user in <code>preferred_username</code>, signed locally with no call to Arango</td><td>Chosen per call: per-user if the inbound token names a user, otherwise the service account</td></tr>
-        <tr><td>Arango setup</td><td>Dedicated user (not root) with <code>ai-user</code> and read-only access to the project database</td><td>ArangoDB 3.12.8+; the KMS public key (PEM) in <code>--server.jwt-secret-folder</code>; one Arango user per Cognito user, with <code>ai-user</code> and database read grants</td><td>Both</td></tr>
-        <tr><td>AWS setup</td><td>Secrets Manager secret with a 90-day rotation Lambda; interceptor Lambda in VPC mode so it can reach <code>/_open/auth</code></td><td>KMS signing key; user provisioning, for example a Cognito post-confirmation trigger that creates the Arango user; <code>passRequestHeaders</code> on the interceptor</td><td>Both</td></tr>
-        <tr><td>Token from agent to Gateway</td><td>The agent's own client-credentials token works. Forward the user's JWT instead if you want per-user Policy rules</td><td>Must be the user's Cognito JWT, forwarded by the agent, so the Lambda knows who is calling</td><td>User JWT in user sessions; client credentials for jobs</td></tr>
+        <tr><td>Token it injects</td><td>1-hour JWT from <code>POST /_open/auth</code>, cached and renewed about once an hour</td><td>10-minute ES256 JWT naming the user in <code>preferred_username</code>, signed with the KMS key, with no call to Arango</td><td>Chosen per call: per-user if the inbound token names a user, otherwise the service account</td></tr>
+        <tr><td>Arango setup</td><td>Dedicated user (not root) with <code>ai-user</code> and read-only access to the project database</td><td>ArangoDB 3.12.8+; the KMS public key (PEM) in <code>--server.jwt-secret-folder</code>; one Arango user per Cognito user, named with a reserved prefix such as <code>cog-</code> so that no Cognito name can ever match <code>root</code> or the service user, with <code>ai-user</code> and database read grants</td><td>Both</td></tr>
+        <tr><td>AWS setup</td><td>Secrets Manager secret with a 90-day rotation Lambda; interceptor Lambda in VPC mode so it can reach <code>/_open/auth</code></td><td>KMS signing key; user provisioning, for example a Cognito post-confirmation trigger that creates the Arango user; <code>passRequestHeaders</code> on the interceptor; a JWT inbound authorizer on the gateway, which is mandatory here because it is the only check of the user's token</td><td>Both</td></tr>
+        <tr><td>Token from agent to Gateway</td><td>The agent's own client-credentials token works. Forward the user's JWT instead if you want per-user Policy rules</td><td>Must be the user's Cognito JWT, forwarded by the agent (allowlist <code>Authorization</code> on the Runtime), so the Lambda knows who is calling</td><td>User JWT in user sessions; client credentials for jobs</td></tr>
         <tr><td>Rotation</td><td>Password every 90 days; tokens already issued expire within the hour</td><td>Rotate the KMS key on your schedule: add the new public key to Arango before switching the Lambda to it</td><td>Both</td></tr>
         <tr><td>Per-user enforcement</td><td>AgentCore Policy only; Arango RBAC and logs see the service user</td><td>Arango RBAC and Arango logs per user, plus AgentCore Policy</td><td>Per user wherever a user is present</td></tr>
-        <tr><td>Available</td><td>AMP and EKS today</td><td>Self-managed EKS only. AMP does not trust customer-supplied keys</td><td>Same as per user: on AMP, service account only</td></tr>
+        <tr><td>Available</td><td>AMP and EKS</td><td>Self-managed EKS only. AMP does not trust customer-supplied keys</td><td>Same as per user: on AMP, service account only</td></tr>
       </tbody>
     </table>
     </div>
@@ -463,16 +536,16 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
       <div class="col ar">
         <div class="ch"><svg viewBox="0 0 64 64"><use href="#i-arango"/></svg>Arango</div>
         <dl>
-          <dt>Graph-aware retrieval (Arango.ai)</dt>
-          <dd>Arango.ai offers several retrieval strategies (Instant, Local graph, Global community summaries, multi-hop Deep Search), selected per request by the calling tool. Answers include citations.</dd>
+          <dt>Graph-aware retrieval (AutoRAG)</dt>
+          <dd>AutoRAG, the answering half of Arango.ai, offers several retrieval strategies (Instant, Local graph, Global community summaries, multi-hop Deep Search), selected per request by the calling tool. Answers include citations.</dd>
           <dt>One engine, not five</dt>
           <dd>Graph, vectors, documents, key-value and full-text search run in one multi-model core and can be combined in one AQL query. You don't sync a vector DB, a graph DB and a search cluster.</dd>
           <dt>Horizontal scalability</dt>
           <dd>Arango clusters shard collections across DB-Servers behind stateless Coordinators, and scale out by adding nodes. AMP manages sizing for you. On Amazon EKS, the kube-arangodb operator handles scaling.</dd>
           <dt>Automatic ontology generation</dt>
-          <dd>AutoGraph generates the ontology, entities, relationships and RAG partitions from enterprise content, so the agent queries a curated Context Graph rather than raw chunks.</dd>
+          <dd>AutoGraph, the ingest half of Arango.ai, generates the ontology, entities, relationships and RAG partitions from enterprise content, so the agent queries a curated Context Graph rather than raw chunks.</dd>
           <dt>Native agent access</dt>
-          <dd>The Arango MCP Server provides AQL tools, and the Arango.ai HTTP API handles retrieval. Both work with any MCP client and plug directly into AgentCore Gateway.</dd>
+          <dd>The Arango MCP Server provides AQL tools, and the AutoRAG HTTP API handles retrieval. Both work with any MCP client and plug directly into AgentCore Gateway.</dd>
         </dl>
       </div>
       <div class="span2">
@@ -481,7 +554,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
           <div><div class="lbl" style="color:var(--aws)">AWS / AgentCore</div>
             <ul><li>Amazon Cognito* or any OIDC IdP for user sign-in, plus IAM for workloads</li><li>Cedar policies on every tool call; Gateway inbound authorizer</li><li>Private connectivity: VPC Lattice, PrivateLink, Runtime VPC mode</li><li>Secrets Manager and KMS; CloudWatch traces and audit</li></ul></div>
           <div><div class="lbl" style="color:var(--arango)">Arango</div>
-            <ul><li>Platform RBAC (<code>ai-user</code>, <code>ai-developer</code>) scoped per database</li><li>Arango.ai checks data access with the caller's token</li><li>Read-focused MCP server (no DDL or admin tools)</li><li>Private endpoints, HA across availability zones, managed backups</li></ul></div>
+            <ul><li>Platform RBAC (<code>ai-user</code>, <code>ai-developer</code>) scoped per database</li><li>AutoRAG checks data access with the caller's token</li><li>Read-focused MCP server (no DDL or admin tools)</li><li>Private endpoints, HA across availability zones, managed backups</li></ul></div>
         </div>
         <p style="margin:10px 0 0;font-size:13px;color:var(--ink-3)">The full mapping is in the table below. * Cognito is shown as an example; any OIDC identity provider works.</p>
       </div>
@@ -499,9 +572,9 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
         <tr><td>Which tools an agent may use</td><td>AgentCore Policy (Cedar) checks every Gateway tool call, and Gateway inbound authorizer</td><td>MCP server is read-focused by design (no DDL or admin tools)</td></tr>
         <tr><td>Secrets to reach Arango</td><td>Service account: password in Secrets Manager (KMS, 90-day rotation). Per user: KMS signing key that never leaves KMS. The interceptor Lambda (Pattern A) or bridge (Pattern B) turns either into an Arango JWT; the agent never sees it</td><td>Service account: 1-hour JWT from <code>/_open/auth</code> for a user with <code>ai-user</code> and read-only database access. Per user: 10-minute ES256 JWT trusted through <code>--server.jwt-secret-folder</code>, one Arango user per Cognito user</td></tr>
         <tr><td>Network exposure</td><td>Gateway <code>privateEndpoint</code> (VPC Lattice), Runtime VPC mode, security groups</td><td>AMP private endpoint (AWS PrivateLink); public endpoint can be disabled or IP-allowlisted</td></tr>
-        <tr><td>Data entitlements</td><td>Policy conditions on Cognito JWT claims and tool arguments, e.g. allowed <code>partition_ids</code> (needs the user's JWT to reach Gateway)</td><td>Arango.ai reads with the token it is given: RBAC permission <code>ai:retriever.query</code> plus DB read access, for the service user or, in per-user mode, for each user</td></tr>
+        <tr><td>Data entitlements</td><td>Policy conditions on Cognito JWT claims and tool arguments, e.g. allowed <code>partition_ids</code> (needs the user's JWT to reach Gateway)</td><td>AutoRAG reads with the token it is given: RBAC permission <code>ai:retriever.query</code> plus DB read access, for the service user or, in per-user mode, for each user</td></tr>
         <tr><td>TLS trust</td><td>Gateway private-CA support (<code>certificateConfigurations</code>), cert-expiry metric</td><td>AMP-managed TLS on deployment endpoint</td></tr>
-        <tr><td>Audit &amp; quality</td><td>AgentCore Observability (OTEL → CloudWatch), Evaluations</td><td>Arango.ai query history &amp; service health monitoring</td></tr>
+        <tr><td>Audit &amp; quality</td><td>AgentCore Observability (OTEL → CloudWatch), Evaluations</td><td>AutoRAG query history &amp; service health monitoring</td></tr>
       </tbody>
     </table>
     </div>
@@ -510,12 +583,12 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
   <!-- OPEN QUESTIONS -->
   <section id="open">
     <h2>V1 assumptions &amp; open questions</h2>
-    <p class="sub">As of December 2026. Three questions are still open with Arango; each shows the working assumption this draft uses.</p>
+    <p class="sub">As of December 2026. Three questions are still open; each shows the working assumption this draft uses.</p>
     <h3>Open questions</h3>
     <ol class="oq">
-      <li><b>Does the Arango MCP Server have a tool for calling Arango.ai?</b> The public Arango MCP Server documents four AQL tools: <code>get-aql-manual</code>, <code>fetch-schemas</code>, <code>read-documents-with-filter</code>, and <code>execute-aql-query</code>, and no Arango.ai tool. Arango marketing mentions "AutoGraph MCPs".<span class="asm"><b>Assumption:</b> No. Arango.ai is reachable only through its REST API or the Arango AI SDK, so Pattern A registers it as an OpenAPI target. If a first-party Arango.ai MCP tool exists or is planned, Pattern A could use an MCP server target instead.</span></li>
-      <li><b>Bedrock embeddings for Arango.ai.</b> Arango's LLM docs list only <code>openai</code> and <code>custom</code> (OpenAI-compatible) providers and don't mention Bedrock. Bedrock's OpenAI-compatible API covers chat completions, but Amazon Titan Text Embeddings run only through the native InvokeModel API, with no documented OpenAI-compatible <code>/v1/embeddings</code> route. Also open: whether Arango.ai on AMP calls the customer's Bedrock endpoint or an Arango-provided LLM, which affects data residency and who pays for inference.<span class="asm"><b>Assumption:</b> Yes, there is a workaround: put an OpenAI-compatible shim (LiteLLM or the aws-samples Bedrock Access Gateway) in front of Bedrock and configure it as Arango's <code>custom</code> provider. Arango will support this for a paying customer.</span></li>
-      <li><b>When the MCP Server runs a query, how are permissions checked?</b> In HTTP mode the MCP Server needs an Arango bearer token on every request and runs each query with that user's permissions. The CDP 4.2 release notes add that every query the AI runs through the MCP Server is checked first, and only read queries run.<span class="asm"><b>Assumption:</b> The MCP Server passes the caller's Arango token to the database, and the database checks that user's permissions with RBAC &amp; Control Plane when the query runs. The MCP Server itself only adds the read-only check.</span></li>
+      <li><b>Does the Arango MCP Server have a tool for calling AutoRAG?</b> The public Arango MCP Server documents four AQL tools: <code>get-aql-manual</code>, <code>fetch-schemas</code>, <code>read-documents-with-filter</code>, and <code>execute-aql-query</code>, and no AutoRAG tool. Arango marketing mentions "AutoGraph MCPs".<span class="asm"><b>Assumption:</b> No. AutoRAG is reachable only through its REST API or the Arango AI SDK, so Pattern A registers it as an OpenAPI target. If a first-party AutoRAG MCP tool exists or is planned, Pattern A could use an MCP server target instead.</span></li>
+      <li><b>Bedrock as the model provider for Arango.ai.</b> AutoGraph and AutoRAG take an <code>openai</code> or <code>custom</code> (OpenAI-compatible) provider, for chat and for embeddings. Bedrock is only partly OpenAI-compatible. Its OpenAI-compatible routes cover Chat Completions and Responses, for a subset of models (OpenAI, Mistral, DeepSeek, Qwen and others) that excludes Anthropic Claude and Amazon Nova. It has no OpenAI-compatible embeddings route: Titan and Cohere embeddings run only through InvokeModel. <code>GET /models</code> works on the <code>bedrock-mantle</code> endpoint but not on <code>bedrock-runtime</code>. On AMP, Arango.ai simply takes a model endpoint and a credential, so any endpoint AMP can reach works. The PrivateLink connection to the deployment is one-way and does not carry this call.<span class="asm"><b>Assumption:</b> Put an OpenAI-compatible shim (LiteLLM or the aws-samples Bedrock Access Gateway) in front of Bedrock and configure it as Arango's <code>custom</code> provider. That gives any Bedrock chat model plus embeddings. Arango.ai calls it as an application, with one credential, not per user. On EKS the shim and a Bedrock interface endpoint sit in the same VPC. On AMP the endpoint is Bedrock's regional endpoint or a shim that AMP can reach.</span></li>
+      <li><b>When the MCP Server runs a query, how are permissions checked?</b> In HTTP mode the MCP Server needs an Arango bearer token on every request and runs each query with that user's permissions. The <a href="https://docs.arango.ai/contextual-data-platform/release-notes/">Contextual Data Platform 4.2 release notes</a> add that every query the AI runs through the MCP Server is checked first, and only read queries run.<span class="asm"><b>Assumption:</b> The MCP Server passes the caller's Arango token to the database, and the database checks that user's permissions with RBAC &amp; Control Plane when the query runs. The MCP Server itself only adds the read-only check.</span></li>
     </ol>
   </section>
 
@@ -544,8 +617,8 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
       <li><a href="https://docs.arango.ai/contextual-data-platform/features-and-licensing/">Arango features and licensing (Agentic AI Suite)</a></li>
       <li><a href="https://docs.arango.ai/contextual-data-platform/autograph/">Arango AutoGraph</a></li>
       <li><a href="https://docs.arango.ai/contextual-data-platform/llm-models/">Arango supported LLM providers and models</a></li>
-      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/">Arango.ai</a></li>
-      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/executing-queries/">Arango.ai: executing queries</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/">AutoRAG</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/executing-queries/">AutoRAG: executing queries</a></li>
       <li><a href="https://docs.arango.ai/ecosystem/arangodb-mcp-server/">Arango MCP Server</a></li>
       <li><a href="https://docs.arango.ai/contextual-data-platform/release-notes/service-versions/">Arango service versions by release</a></li>
       <li><a href="https://docs.arango.ai/get-started/what-is-arango/">What is Arango?</a></li>
@@ -553,7 +626,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
       <li><a href="https://docs.arango.ai/amp/deployments/private-endpoints/">AMP: private endpoint deployments</a></li>
       <li><a href="https://docs.arango.ai/amp/">Arango Managed Platform (AMP)</a></li>
       <li><a href="https://arangodb.github.io/kube-arangodb/docs/platform.html">kube-arangodb operator: Platform</a></li>
-          <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html">AgentCore Runtime: inbound auth (JWT or SigV4)</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html">AgentCore Runtime: inbound auth (JWT or SigV4)</a></li>
       <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html">AgentCore Gateway: outbound authorization (incl. on-behalf-of token exchange)</a></li>
       <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-using-mcp-semantic-search.html">AgentCore Gateway: semantic tool search</a></li>
       <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-conditions.html">AgentCore Policy: conditions and principal tags</a></li>
@@ -561,16 +634,25 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
       <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability.html">AgentCore Observability</a></li>
       <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_InvokeAgentRuntime.html">InvokeAgentRuntime API reference</a></li>
       <li><a href="https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html">Amazon Cognito: pre token generation trigger</a></li>
-      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/search-methods/deep-search/">Arango.ai: Deep Search</a></li>
-      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/parameters/">Arango.ai: query parameters</a></li>
-      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/llm-configuration/">Arango.ai: LLM configuration</a></li>
-      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/rbac/">Arango.ai: RBAC</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/search-methods/deep-search/">AutoRAG: Deep Search</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/parameters/">AutoRAG: query parameters</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/llm-configuration/">AutoRAG: LLM configuration</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autorag/rbac/">AutoRAG: RBAC</a></li>
       <li><a href="https://docs.arango.ai/contextual-data-platform/install-and-upgrade/online-setup/">Contextual Data Platform: Kubernetes online setup</a></li>
       <li><a href="https://docs.arango.ai/amp/security-and-access-control/x-509-certificates/">AMP: X.509 certificates</a></li>
       <li><a href="https://hub.docker.com/r/arangodb/mcp-arangodb">arangodb/mcp-arangodb (Docker Hub)</a></li>
       <li><a href="https://docs.arango.ai/arangodb/stable/aql/functions/vector/">Arango AQL vector functions</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/release-notes/">Contextual Data Platform release notes</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autograph/importer/">AutoGraph: the Importer</a></li>
+      <li><a href="https://docs.arango.ai/get-started/contextual-data-platform/build-with-autograph/">Build with AutoGraph</a></li>
+      <li><a href="https://docs.arango.ai/contextual-data-platform/autograph/incremental-graph-updates/">AutoGraph: incremental graph updates</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-header-allowlist.html">AgentCore Runtime: request header allowlist</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock/latest/userguide/models-api-compatibility.html">Amazon Bedrock: model and API compatibility</a></li>
     </ul>
   </section>
+
+  <!-- PRINT APPENDIX (filled just before printing) -->
+  <section id="printDetails" class="print-only"></section>
   </div>
 </main>
 
@@ -578,7 +660,7 @@ footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px soli
   <div class="wrap">V1 draft · compiled from public AWS and Arango documentation (December 2026) · AWS service icons from the official AWS Architecture Icons package · Not an official support statement. Validate the open questions before you make customer commitments.</div>
 </footer>
 
-<div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popTitle"></div>
+<div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popTitle" tabindex="-1"></div>
 
 <script>
 (function(){
@@ -594,87 +676,86 @@ let host = 'amp', pattern = 'A', qtype = 'rag';
 /* ======================================================================
    GEOMETRY  (values may be {amp:…, eks:…}; nodes/edges may have only:'amp'|'eks')
    ====================================================================== */
-const VPC_EKS_PATH = 'M460,656 H1180 V80 H1566 V860 H460 Z';
+const VPC_EKS_PATH = 'M364,656 H1126 V80 H1566 V860 H364 Z';
 const Z = [
-  {id:'c-users',  r:[16,326,184,170], cls:'z-user',   lbl:'USERS', lc:'mut'},
-  {id:'c-region', r:[216,16,1368,872], cls:'z-region', lbl:'AWS REGION (E.G. US-EAST-1)', lc:'region', icon:'g-region'},
-  {id:'c-account',r:{amp:[232,56,948,820], eks:[232,56,1350,820]}, cls:'z-account', lbl:'CUSTOMER AWS ACCOUNT', lc:'account', icon:'g-account'},
-  {id:'c-agentcore',r:[460,96,480,520], cls:'z-ac', lbl:'AMAZON BEDROCK AGENTCORE', lc:'aws', icon:'agentcore'},
-  {id:'c-vpc',    r:{amp:[460,656,712,200], eks:null}, path:{amp:null, eks:VPC_EKS_PATH}, cls:'z-vpc', lbl:'CUSTOMER VPC · PRIVATE SUBNETS', lc:'vpc', icon:'g-vpc', lblAt:[460,656]},
-  {id:'c-arango', r:{amp:[1196,56,372,820], eks:[1190,92,366,760]}, cls:'z-amp', lbl:{amp:'ARANGO ON AWS · AMP', eks:'ARANGO ON AWS · AMAZON EKS'}, lc:'ar', icon:{amp:'arango', eks:'eks'}},
-  {id:'c-deploy', r:{amp:[1212,96,340,604], eks:[1206,128,342,592]}, cls:'z-dep', lbl:'CONTEXTUAL DATA PLATFORM', lc:'ar'}
+  {id:'c-region', r:[84,16,1500,872], cls:'z-region', lbl:'AWS REGION (E.G. US-EAST-1)', lc:'region', icon:'g-region'},
+  {id:'c-account',r:{amp:[100,56,1024,820], eks:[100,56,1482,820]}, cls:'z-account', lbl:'CUSTOMER AWS ACCOUNT', lc:'account', icon:'g-account'},
+  {id:'c-agentcore',r:[364,96,480,520], cls:'z-ac', lbl:'AMAZON BEDROCK AGENTCORE', lc:'aws', icon:'agentcore'},
+  {id:'c-vpc',    r:{amp:[364,656,752,200], eks:null}, path:{amp:null, eks:VPC_EKS_PATH}, cls:'z-vpc', lbl:'CUSTOMER VPC', lc:'vpc', icon:'g-vpc', lblAt:[364,656]},
+  {id:'c-arango', r:{amp:[1140,56,428,820], eks:[1140,92,416,760]}, cls:'z-amp', lbl:{amp:'ARANGO ON AWS · AMP', eks:'ARANGO ON AWS · AMAZON EKS'}, lc:'ar', icon:{amp:'arango', eks:'eks'}},
+  {id:'c-deploy', r:{amp:[1156,96,396,604], eks:[1156,128,392,592]}, cls:'z-dep', lbl:'CONTEXTUAL DATA PLATFORM', lc:'ar'}
 ];
 
 /* node: [x,y,w,h, icon, overline, title, subs, pattern, only] — y may be {amp,eks} */
 const OPTIONAL = new Set(['memory']);
 const N = {
-  people:   [30,366,156,110,'users','PEOPLE','Users',['Employees,','customers']],
-  user:     [248,330,192,150,'users','CALLER','Client app',['Web or chat app','Lambda · ECS','or scheduled job']],
-  cognito:  [248,150,192,110,'cognito','AMAZON','Cognito',['User pool → JWT']],
-  identity: [476,140,196,100,'agentcore','AGENTCORE','Identity',['Validates JWT · vault']],
-  policy:   [724,140,196,100,'agentcore','AGENTCORE','Policy',['Cedar check per call']],
-  runtime:  [476,290,196,130,'agentcore','AGENTCORE','Runtime',['Your agent: Strands,','LangGraph, CrewAI…','isolated sessions']],
-  gateway:  [724,290,196,130,'agentcore','AGENTCORE','Gateway',['One MCP endpoint','OpenAPI + MCP targets','semantic tool search']],
-  memory:   [476,480,196,100,'agentcore','AGENTCORE','Memory',['Optional · per user']],
-  bridge:   [724,480,196,100,'agentcore','PATTERN B','MCP bridge',['MCP server on Runtime'],'b'],
-  interceptor:[724,480,196,100,'lambda','AWS LAMBDA','Interceptor',['Gateway REQUEST hook','injects Arango JWT'],'a'],
-  obs:      [956,140,208,100,'cloudwatch','AMAZON','CloudWatch',['AgentCore Observability']],
-  bedrock:  [956,290,208,130,'bedrock','AMAZON','Bedrock',['Foundation models:','agent reasoning +','Arango.ai LLM']],
-  secrets:  [956,480,208,100,'secrets','AWS','Secrets Manager',['Creds · private CA · KMS']],
-  eni:      [476,720,196,100,'eni','AMAZON VPC','Runtime ENIs',['Runtime VPC mode'],'b'],
-  lattice:  [724,720,196,100,'lattice','AMAZON','VPC Lattice',['Gateway private egress'],'a'],
-  vpce:     [956,720,208,100,'privatelink','AWS PRIVATELINK','VPC endpoint',['Interface · to Arango'],null,'amp'],
+  user:     [116,330,192,150,'users','CALLER','Client app',['Web or chat app','Lambda · ECS','or scheduled job']],
+  cognito:  [116,150,192,110,'cognito','AMAZON','Cognito',['User pool → JWT']],
+  identity: [380,140,196,100,'agentcore','AGENTCORE','Identity',['Validates JWT · vault']],
+  policy:   [628,140,196,100,'agentcore','AGENTCORE','Policy',['Cedar check per call']],
+  runtime:  [380,290,196,130,'agentcore','AGENTCORE','Runtime',['Your agent: Strands,','LangGraph, CrewAI…','isolated sessions']],
+  gateway:  [628,290,196,130,'agentcore','AGENTCORE','Gateway',['One MCP endpoint','OpenAPI + MCP targets','semantic tool search']],
+  memory:   [380,480,196,100,'agentcore','AGENTCORE','Memory',['Optional · per user']],
+  bridge:   [628,480,196,100,'agentcore','PATTERN B','MCP bridge',['MCP server on Runtime'],'b'],
+  obs:      [900,140,208,100,'cloudwatch','AMAZON','CloudWatch',['AgentCore Observability']],
+  bedrock:  [900,290,208,130,'bedrock','AMAZON','Bedrock',['Foundation models:','agent reasoning +','Arango.ai LLM']],
+  secrets:  [900,480,208,100,'secrets','AWS','Secrets Manager',['Creds · private CA · KMS']],
+  /* the interceptor Lambda (A) and the Runtime ENIs (B) share one VPC slot */
+  interceptor:[380,720,196,100,'lambda','AWS LAMBDA','Interceptor',['Gateway REQUEST hook','injects Arango JWT'],'a'],
+  eni:      [380,720,196,100,'eni','AMAZON VPC','Runtime ENIs',['Runtime VPC mode'],'b'],
+  lattice:  [628,720,196,100,'lattice','AMAZON','VPC Lattice',['Gateway private egress'],'a'],
+  vpce:     [900,720,208,100,'privatelink','AWS PRIVATELINK','VPC endpoint',['Interface · to Arango'],null,'amp'],
   mcp:      [1232,{amp:140,eks:156},300,90,'arango','ARANGO','MCP Server',['Schema · sample · AQL queries']],
-  autorag:  [1232,{amp:256,eks:272},300,120,'arango','ARANGO','AutoRAG',['Instant · Local · Global · Deep','Custom Retriever · citations']],
-  autograph:[1232,{amp:400,eks:416},300,84,'arango','ARANGO','AutoGraph / Importer',['Builds the Context Graph']],
+  autorag:  [1232,{amp:256,eks:272},300,120,'arango','ARANGO.AI · ANSWER','AutoRAG',['Instant · Local · Global · Deep','Custom Retriever · citations']],
+  autograph:[1232,{amp:400,eks:416},300,84,'arango','ARANGO.AI · INGEST','AutoGraph / Importer',['Builds the Context Graph']],
   core:     [1232,{amp:508,eks:524},300,100,'arango','ARANGODB','Multi-model core',['Graph · vectors · documents','full-text search · summaries']],
   rbac:     [1232,{amp:624,eks:640},300,64,'arango','ARANGO','RBAC & Control Plane',[]],
   eps:      [1232,720,300,100,'arango','ARANGO MANAGED PLATFORM','Endpoint service',['AMP private endpoint (PrivateLink)'],null,'amp'],
   nlb:      [1232,740,300,90,'elb','ELASTIC LOAD BALANCING','Internal NLB',['Kubernetes Service · port 8529'],null,'eks']
 };
 
-/* edges: id: [d, dashed?, pattern?] — d may be {amp,eks}; null = absent in that mode */
+/* edges: id: [d, dashed?, pattern?, both-arrows?] — d may be {amp,eks}; null = absent in that mode */
 const E = {
-  e0:  ['M186,421 H248'],
-  e1:  ['M344,330 V260', 0, null, true],
-  e2:  ['M440,382 H476'],
-  e3a: ['M574,290 V240', 1],
-  e3b: ['M476,190 H440', 1],
-  e4:  ['M640,290 V265 H1060 V290', 0, null, true],
-  e5:  ['M672,370 H724', 0, null, true],
-  e6a: ['M822,290 V240', 1],
-  e6b: ['M744,290 V215 H672', 1],
-  e6c: ['M822,420 V480', 1, 'a', true],
-  e6d: ['M920,530 H956', 1, 'a'],
-  e6e: [{amp:'M880,580 V640 H1020 V720', eks:'M880,580 V640 H1198 V752 H1232'}, 1, 'a', true],
-  e7a: ['M920,400 H946 V690 H860 V720', 0, 'a', true],
-  e7b: [{amp:'M920,770 H956', eks:'M920,770 H1232'}, 0, 'a', true],
-  e7c: ['M822,420 V480', 0, 'b', true],
-  e7d: ['M760,580 V700 H574 V720', 0, 'b', true],
-  e7e: [{amp:'M574,820 V842 H1060 V820', eks:'M574,820 V842 H1300 V830'}, 0, 'b', true],
-  e7f: [{amp:'M1164,770 H1232', eks:null}, 0, null, true],
+  e0:  ['M24,421 H116'],
+  e1:  ['M212,330 V260', 0, null, true],
+  e2:  ['M308,382 H380'],
+  e3a: ['M478,290 V240', 1],
+  e3b: ['M380,190 H308', 1],
+  e4:  ['M544,290 V274 H1004 V290', 0, null, true],
+  e5:  ['M576,370 H628', 0, null, true],
+  e6a: ['M726,290 V240', 1],
+  e6b: ['M648,290 V215 H576', 1],
+  e6c: ['M680,420 V676 H540 V720', 1, 'a', true],
+  e6d: ['M576,770 H602 V706 H1004 V580', 1, 'a'],
+  e6e: [{amp:'M478,820 V846 H1004 V820', eks:'M478,820 V846 H1300 V830'}, 1, 'a', true],
+  e7a: ['M780,420 V720', 0, 'a', true],
+  e7b: [{amp:'M824,770 H900', eks:'M824,770 H1232'}, 0, 'a', true],
+  e7c: ['M726,420 V480', 0, 'b', true],
+  e7d: ['M690,580 V690 H478 V720', 0, 'b', true],
+  e7e: [{amp:'M478,820 V846 H1004 V820', eks:'M478,820 V846 H1300 V830'}, 0, 'b', true],
+  e7f: [{amp:'M1108,770 H1232', eks:null}, 0, null, true],
   e7g: [{amp:'M1532,770 H1560 V316 H1532', eks:'M1532,785 H1560 V332 H1532'}, 0, null, true],
   e7m: [{amp:'M1532,770 H1560 V185 H1532', eks:'M1532,785 H1560 V201 H1532'}, 0, null, true],
-  e8:  [{amp:'M1232,336 H1224 V552 H1232', eks:'M1232,352 H1224 V568 H1232'}, 0, null, true],
+  /* left gutter of the Arango column: one lane per line (1148 LLM, 1182 MCP ↔ core, 1208 AutoRAG ↔ core, core ↔ RBAC) */
+  e8:  [{amp:'M1232,336 H1208 V552 H1232', eks:'M1232,352 H1208 V568 H1232'}, 0, null, true],
   e8r: [{amp:'M1532,356 H1544 V656 H1532', eks:'M1532,372 H1544 V672 H1532'}, 1, null, true],
-  e8b: [{amp:'M1232,185 H1216 V578 H1232', eks:'M1232,201 H1216 V594 H1232'}, 1, null, true],
-  e8d: [{amp:'M1232,592 H1220 V656 H1232', eks:'M1232,608 H1220 V672 H1232'}, 0, null, true],
+  e8b: [{amp:'M1232,185 H1182 V578 H1232', eks:'M1232,201 H1182 V594 H1232'}, 1, null, true],
+  e8d: [{amp:'M1232,592 H1208 V656 H1232', eks:'M1232,608 H1208 V672 H1232'}, 0, null, true],
   e8c: [{amp:'M1382,484 V508', eks:'M1382,500 V524'}, 1],
-  e9:  [{amp:'M1232,296 H1188 V355 H1164', eks:'M1232,312 H1186 V355 H1164'}, 1, null, true],
-  e10a:['M574,420 V480', 1],
-  e10b:['M920,190 H956', 1]
+  e9:  [{amp:'M1232,296 H1148 V355 H1108', eks:'M1232,312 H1148 V355 H1108'}, 1, null, true],
+  e10a:['M478,420 V480', 1],
+  e10b:['M824,190 H900', 1]
 };
 const EDGE_STEP = {e0:0,e1:0,e2:1,e3a:2,e3b:2,e4:3,e5:4,e6a:5,e6b:5,e6c:5,e6d:5,e6e:5,e7a:6,e7b:6,e7c:6,e7d:6,e7e:6,e7f:6,e7g:6,e7m:6,e8r:7,e8d:7,e8:8,e8b:8,e8c:8,e9:9,e10a:11};
 const LABELS = [
-  [200,411,'uses'],[362,300,'sign in · JWT'],[442,412,'JWT'],[442,180,'JWKS'],[850,258,'reason / plan'],[680,394,'MCP'],[921,180,'OTEL'],
-  [{amp:1166,eks:1010},{amp:754,eks:762},{amp:'PrivateLink',eks:'private · 8529'}],
-  [1490,{amp:560,eks:580},{amp:':8529',eks:':8529'}],
-  [1190,{amp:290,eks:306},'LLM'],
-  [{amp:890,eks:1000},632,'login (service mode)','a']
+  [26,446,'Users'],[230,300,'sign in · JWT'],[312,410,'JWT'],[318,182,'JWKS'],[906,265,'reason / plan'],[589,396,'MCP'],[857,182,'OTEL'],
+  [{amp:1150,eks:960},762,{amp:'PrivateLink',eks:'private · 8529'},{amp:null,eks:'a'}],
+  [1160,{amp:288,eks:304},'LLM',null,'q-rag'],
+  [640,838,'login (service mode)','a']
 ];
-/* Simple Ontology moves badge 8 onto the core ↔ RBAC line */
-const BADGES_ONT = {7:[1220,{amp:624,eks:640}]};
-const BADGES = [[344,295],[458,382],[574,265],[1000,265],[698,370],[822,252],[{amp:1198,eks:1176},770],[1544,{amp:640,eks:656}],[1224,{amp:450,eks:480}],[{amp:1188,eks:1186},{amp:330,eks:334}],[1560,{amp:745,eks:765}],[574,450]];
+/* Deterministic Graph Traversal moves badges 8 and 9 onto the core ↔ RBAC and MCP ↔ core lines */
+const BADGES_ONT = {7:[1208,{amp:624,eks:640}], 8:[1182,{amp:380,eks:396}]};
+const BADGES = [[212,295],[338,382],[478,265],[872,274],[602,370],[726,253],[{amp:1132,eks:1190},770],[1544,{amp:640,eks:656}],[1208,{amp:444,eks:460}],[1148,{amp:326,eks:334}],[1560,{amp:745,eks:765}],[478,450]];
 
 /* ======================================================================
    SNIPPETS
@@ -705,17 +786,21 @@ interceptorGateway:{label:'Gateway REQUEST interceptor (CreateGateway / UpdateGa
 #   Env: AUTH_MODE=service | per_user | both
 #   service:  ARANGO_URL=https://<deployment-host>:8529  ARANGO_SECRET_ID=arango/agentcore-svc
 #             IAM secretsmanager:GetSecretValue (+ kms:Decrypt for a customer-managed key)
-#   per_user: ARANGO_SIGNING_KEY=<kms-key-id>  USER_CLAIM=username   IAM kms:Sign
-#             passRequestHeaders must be true so the Lambda sees the user's JWT`},
-interceptorLambda:{label:'Interceptor Lambda: service-account and per-user Arango JWTs (Python)',note:'AUTH_MODE=service logs in the service user (1-hour JWT, cached per warm instance; reload the secret on a 401 to cover a mid-hour rotation). AUTH_MODE=per_user signs a 10-minute ES256 JWT per user with KMS: no password and no call to Arango. AUTH_MODE=both uses per-user tokens when the inbound JWT names a user and the service account otherwise. Check the claim set against the Arango authentication docs for your version.',code:
-`import base64, json, os, time, urllib.request, boto3
+#   per_user: ARANGO_SIGNING_KEY=<kms-key-id>  USER_CLAIM=username  USER_PREFIX=cog-   IAM kms:Sign
+#             passRequestHeaders must be true so the Lambda sees the user's JWT
+#             the gateway must keep its JWT inbound authorizer (never NO_AUTH):
+#             it is the only signature check on that token`},
+interceptorLambda:{label:'Interceptor Lambda: service-account and per-user Arango JWTs (Python)',note:'AUTH_MODE=service logs in the service user (1-hour JWT, cached per warm instance; each renewal reads the secret again, so a rotated password is picked up within the hour). AUTH_MODE=per_user signs a 10-minute ES256 JWT per user with KMS: no password and no call to Arango. The Arango user is the Cognito name behind a fixed prefix, so a Cognito user can never be signed in as root or the service user. The Lambda decodes the inbound JWT without verifying it, so the gateway must have a JWT inbound authorizer. AUTH_MODE=both uses per-user tokens when the inbound JWT names a user and the service account otherwise. Check the claim set against the Arango authentication docs for your version.',code:
+`import base64, json, os, re, time, urllib.request, boto3
 
 MODE         = os.environ.get("AUTH_MODE", "service")     # service | per_user | both
 ARANGO_URL   = os.environ.get("ARANGO_URL")               # service: https://<deployment-host>:8529
 SECRET_ID    = os.environ.get("ARANGO_SECRET_ID")         # service: {"username": ..., "password": ...}
 SIGNING_KEY  = os.environ.get("ARANGO_SIGNING_KEY")       # per_user: KMS ECC_NIST_P256 key id
-USER_CLAIM   = os.environ.get("USER_CLAIM", "username")   # Cognito claim = Arango user name
+USER_CLAIM   = os.environ.get("USER_CLAIM", "username")   # Cognito claim that names the user
+USER_PREFIX  = os.environ.get("USER_PREFIX", "cog-")      # Arango user = prefix + Cognito name
 USER_TTL_S   = 600
+SAFE_NAME    = re.compile(r"[A-Za-z0-9._@+-]{1,128}")
 ARANGO_TOOLS = ("arango-autorag___", "arango-aql___")
 
 sm, kms = boto3.client("secretsmanager"), boto3.client("kms")
@@ -741,6 +826,14 @@ def _der_to_raw(der):                                     # KMS returns DER; ES2
     rl = der[3]; r = der[4:4 + rl]; sl = der[5 + rl]; s = der[6 + rl:6 + rl + sl]
     return r.lstrip(b"\\0").rjust(32, b"\\0") + s.lstrip(b"\\0").rjust(32, b"\\0")
 
+def arango_user(name):
+    # Never sign a caller-chosen name as-is: a Cognito user called "root" would become
+    # Arango root. The prefix keeps Cognito users in their own namespace, where they
+    # cannot collide with root, the service user or any other built-in account.
+    if not USER_PREFIX or not SAFE_NAME.fullmatch(name):
+        raise PermissionError("user name not allowed")
+    return USER_PREFIX + name
+
 def user_token(user):                                     # 10-minute ES256 JWT, signed in KMS
     jwt, exp = _users.get(user, (None, 0))
     if time.time() < exp - 60:
@@ -763,7 +856,8 @@ def handler(event, context):
     if not tool.startswith(ARANGO_TOOLS):
         return out                                        # other targets keep their own credentials
 
-    # Gateway's inbound authorizer has already validated this JWT
+    # This JWT is only decoded here, not verified. Gateway's inbound JWT authorizer is
+    # what validates it, so per_user and both modes must never run on a NO_AUTH gateway.
     hdrs = {k.lower(): v for k, v in (req.get("headers") or {}).items()}
     inbound = hdrs.get("authorization", "").removeprefix("Bearer ").strip()
     user = _claims(inbound).get(USER_CLAIM) if inbound else None
@@ -771,7 +865,7 @@ def handler(event, context):
     if MODE == "per_user" or (MODE == "both" and user):
         if not user:
             raise PermissionError("per_user mode needs the end user's JWT")
-        token = user_token(user)
+        token = user_token(arango_user(user))
     else:
         token = service_token()
     out["mcp"]["transformedGatewayRequest"]["headers"] = {"Authorization": f"Bearer {token}"}
@@ -787,13 +881,14 @@ aws kms get-public-key --key-id <key-id> --query PublicKey --output text \\
 #   EKS: add arango-user-jwt.pem to the folder set by --server.jwt-secret-folder
 #   AMP: not supported (AMP does not trust customer-supplied keys)
 
-# 3. One Arango user per Cognito user (for example from a post-confirmation trigger)
+# 3. One Arango user per Cognito user, named <USER_PREFIX><cognito-username>
+#    (for example from a post-confirmation trigger)
 curl -X POST https://<arango>:8529/_api/user -H "Authorization: Bearer <admin-jwt>" \\
-  -d '{"user": "<cognito-username>", "passwd": "<long random, unused>", "active": true}'
-curl -X PUT https://<arango>:8529/_api/user/<cognito-username>/database/<project-db> \\
+  -d '{"user": "cog-<cognito-username>", "passwd": "<long random, unused>", "active": true}'
+curl -X PUT https://<arango>:8529/_api/user/cog-<cognito-username>/database/<project-db> \\
   -H "Authorization: Bearer <admin-jwt>" -d '{"grant": "ro"}'
 #   plus the platform role ai-user on the project database (Arango Control Plane RBAC)`},
-secretRotation:{label:'90-day rotation of the Arango service user (Secrets Manager)',note:'The rotation Lambda follows the standard Secrets Manager steps: createSecret generates a password, setSecret calls Arango PATCH /_api/user/<user> with {"passwd": "..."} as an admin, testSecret calls /_open/auth with the new password, finishSecret promotes AWSPENDING. JWTs already minted stay valid until they expire.',code:
+secretRotation:{label:'90-day rotation of the Arango service user (Secrets Manager)',note:'The rotation Lambda follows the standard Secrets Manager steps: createSecret generates a password, setSecret calls Arango PATCH /_api/user/<user> with {"passwd": "..."} as an admin, testSecret calls /_open/auth with the new password, finishSecret promotes AWSPENDING. JWTs already minted stay valid until they expire. Between setSecret and finishSecret only the pending password works, so a login in that short window should fall back to the AWSPENDING version.',code:
 `aws secretsmanager create-secret --name arango/agentcore-svc \\
   --secret-string '{"username":"agentcore-svc","password":"<initial>"}' \\
   --kms-key-id <cmk-arn>
@@ -817,7 +912,11 @@ def gateway_client(token):
 
 @app.entrypoint
 def invoke(payload, context):
-    token = get_gateway_token()               # via AgentCore Identity (OAuth client credentials)
+    # Default: the agent's own token (OAuth client credentials via AgentCore Identity).
+    # Gateway, Policy and the interceptor then see the agent, not the user.
+    token = get_gateway_token()
+    # Per-user mode: forward the caller's JWT instead (needs the header allowlist below).
+    # token = context.request_headers["Authorization"].removeprefix("Bearer ")
     with gateway_client(token) as gw:
         agent = Agent(
             model=os.environ["BEDROCK_MODEL_ID"],
@@ -828,6 +927,14 @@ def invoke(payload, context):
 
 if __name__ == "__main__":
     app.run()`},
+runtimeHeaders:{label:'Runtime: hand the user\'s JWT to the agent code (per-user mode)',note:'Without this, agent code never sees the caller\'s Authorization header. With it, Runtime still validates the token first and then forwards it. The gateway\'s inbound authorizer must accept the same Cognito user pool and app client.',code:
+`# CreateAgentRuntime / UpdateAgentRuntime
+"requestHeaderConfiguration": {
+  "requestHeaderAllowlist": ["Authorization"]
+}
+
+# agent code (bedrock_agentcore SDK)
+user_jwt = context.request_headers["Authorization"].removeprefix("Bearer ")`},
 invoke:{label:'Invoke the agent with the user JWT',code:
 `curl -X POST \\
   "https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<url-encoded-runtime-arn>/invocations?qualifier=DEFAULT" \\
@@ -835,7 +942,7 @@ invoke:{label:'Invoke the agent with the user JWT',code:
   -H "Content-Type: application/json" \\
   -H "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id: <session-id, 33-256 chars, e.g. a UUID>" \\
   -d '{"prompt": "Which suppliers of the AR3 flight controller are exposed to the Q3 port delays?"}'`},
-gatewayTargets:{label:'CreateGatewayTarget: Arango.ai as an OpenAPI target (AMP, private)',code:
+gatewayTargets:{label:'CreateGatewayTarget: AutoRAG as an OpenAPI target (AMP, private)',code:
 `{
   "name": "arango-autorag",
   "privateEndpoint": {
@@ -862,7 +969,7 @@ gatewayTargets:{label:'CreateGatewayTarget: Arango.ai as an OpenAPI target (AMP,
 # The placeholder only satisfies the target's credential field. The gateway's
 # REQUEST interceptor Lambda returns the real Authorization: Bearer <Arango JWT>,
 # which replaces it on the outbound call (see the interceptor pop-up).`},
-gatewayTargetsEks:{label:'CreateGatewayTarget: Arango.ai as an OpenAPI target (EKS, private)',code:
+gatewayTargetsEks:{label:'CreateGatewayTarget: AutoRAG as an OpenAPI target (EKS, private)',code:
 `{
   "name": "arango-autorag",
   "privateEndpoint": {
@@ -905,7 +1012,7 @@ mcpTarget:{label:'CreateGatewayTarget: Arango MCP Server (private)',code:
 #   MCP_TRANSPORT=http  MCP_REQUIRE_AUTH=true  MCP_ALLOWED_HOSTS=<arango-mcp-host>
 #   listens on 8080 by default (FASTMCP_PORT); every request needs
 #   Authorization: Bearer <Arango JWT>; the gateway's REQUEST interceptor Lambda
-#   injects it (tool prefix arango-aql___), the same way as for Arango.ai`},
+#   injects it (tool prefix arango-aql___), the same way as for AutoRAG`},
 toolsCall:{label:'MCP tools/call sent by the agent to Gateway',code:
 `{
   "jsonrpc": "2.0", "id": 7, "method": "tools/call",
@@ -918,7 +1025,7 @@ toolsCall:{label:'MCP tools/call sent by the agent to Gateway',code:
     }
   }
 }`},
-toolsCallOnt:{label:'MCP tools/call sent by the agent to Gateway (Simple Ontology)',code:
+toolsCallOnt:{label:'MCP tools/call sent by the agent to Gateway (Deterministic Graph Traversal)',code:
 `{
   "jsonrpc": "2.0", "id": 7, "method": "tools/call",
   "params": {
@@ -965,7 +1072,7 @@ FOR m IN agent_memories
   RETURN { memory: m.text,
            about: (FOR e IN 1 OUTBOUND m memory_edges RETURN e.name) }`,note:'Collection names are examples. Recall needs a vector index on agent_memories.embedding, and the agent needs a write-capable credential scoped to these collections only (the Arango MCP Server is read-focused and should run as a read-only user). The vector index needs metric cosine (and --vector-index before ArangoDB 4.0); FILTER before the vector SORT needs 3.12.6 or later.'},
 cedar:{label:'Example Cedar policy',code:
-`// Allow only the support agent's app client to call Arango.ai.
+`// Allow only the support agent's app client to call AutoRAG.
 // The agent calls Gateway with a client-credentials token, so the principal's
 // tags are that token's claims (client_id, scope), not the end user's.
 permit (
@@ -978,9 +1085,9 @@ permit (
 };
 // Per-user rules (for example on cognito:groups) need the user's JWT to reach
 // Gateway instead of the agent's own token.`},
-openapi:{label:'OpenAPI schema that exposes Arango.ai as an MCP tool',code:
+openapi:{label:'OpenAPI schema that exposes AutoRAG as an MCP tool',code:
 `openapi: 3.0.1
-info: { title: Arango.ai, version: "1.0" }
+info: { title: AutoRAG, version: "1.0" }
 servers:
   # AMP: https://<endpoint_id>-pe.arangodb.cloud:8529/...   EKS: https://arango.internal.example.com:8529/...
   - url: https://<arango-endpoint>:8529/graphrag/retriever/<SERVICE_ID_POSTFIX>
@@ -1007,7 +1114,7 @@ paths:
                 include_metadata: { type: boolean, default: false }
       responses:
         "200": { description: Grounded answer }`},
-autoragCurl:{label:'The HTTP call Gateway makes to Arango.ai',code:
+autoragCurl:{label:'The HTTP call Gateway makes to AutoRAG',code:
 `curl -X POST \\
   https://<arango-endpoint>:8529/graphrag/retriever/<SERVICE_ID_POSTFIX>/v1/graphrag-query \\
   -H "Content-Type: application/json" \\
@@ -1053,7 +1160,7 @@ privateCa:{label:'Gateway target trusting a private CA',code:
   { "secretsManager": {
       "secretArn": "arn:aws:secretsmanager:<region>:<acct>:secret:arango-private-ca-…" } }
 ]`},
-bridge:{label:'Minimal MCP bridge (FastMCP) wrapping Arango.ai',code:
+bridge:{label:'Minimal MCP bridge (FastMCP) wrapping AutoRAG',code:
 `# requirements: mcp>=1.30,<2   (MCP Python SDK v1 API, as used below)
 import os, httpx
 from mcp.server.fastmcp import FastMCP
@@ -1074,8 +1181,8 @@ def ask_enterprise_knowledge(query: str, deep: bool = True) -> dict:
 
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")`},
-bridgeOnt:{label:'Bridge tool for Simple Ontology: fixed AQL traversal through the Arango MCP Server',note:'The bridge is an MCP client of the Arango MCP Server. If latency matters more than routing every agent query through Arango\'s single agentic entry point, POST the same query and bindVars to the Arango HTTP API (/_api/cursor) instead.',code:
-`# same FastMCP app as the Arango.ai bridge; requirements: mcp>=1.30,<2
+bridgeOnt:{label:'Bridge tool for Deterministic Graph Traversal: fixed AQL traversal through the Arango MCP Server',note:'The bridge is an MCP client of the Arango MCP Server. If latency matters more than routing every agent query through Arango\'s single agentic entry point, POST the same query and bindVars to the Arango HTTP API (/_api/cursor) instead.',code:
+`# same FastMCP app as the AutoRAG bridge; requirements: mcp>=1.30,<2
 import os
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
@@ -1131,7 +1238,7 @@ spec:
   tls:
     altNames: ["arango.internal.example.com", "internal-<nlb-name>-<id>.elb.<region>.amazonaws.com"]
 
-# 3. Platform services (Arango.ai, AutoGraph, MCP Server…)
+# 3. Platform services (AutoGraph, AutoRAG, MCP Server…)
 # arangodb_operator_platform --namespace arango package install \\
 #   --license.client.id <id> --license.client.secret <secret> \\
 #   --platform.name arango-cdp ./platform.yaml`},
@@ -1159,7 +1266,7 @@ spec:
 /* ======================================================================
    COMPONENT DETAILS  (D = shared; DX.eks overrides when host === 'eks')
    ====================================================================== */
-const BEDROCK_EMB = 'Embeddings: Amazon Titan Text Embeddings (and Cohere Embed) run on Bedrock, but only through the native InvokeModel API. AWS documents no OpenAI-compatible /v1/embeddings route, so Arango.ai and AutoGraph need an OpenAI-compatible shim (for example the aws-samples Bedrock Access Gateway or LiteLLM) or a different embedding provider.';
+const BEDROCK_EMB = 'Embeddings: Amazon Titan Text Embeddings and Cohere Embed run on Bedrock only through the native InvokeModel API. AWS documents no OpenAI-compatible embeddings route on either endpoint. For embeddings, or for Claude or Nova as the chat model, put an OpenAI-compatible shim (for example LiteLLM or the aws-samples Bedrock Access Gateway) in front of Bedrock and configure it as the custom provider.';
 const D = {
   user:{tag:['mut','Caller'],icon:'users',title:'Client app (the caller)',what:'The application that calls the agent, hosted in the customer\'s AWS account (for example on Amplify, ECS or Lambda). Users never sign in to AgentCore. They sign in to this application, and it calls the agent on their behalf. Automated jobs call it the same way, with their own identity. The only interactive users of the AgentCore endpoint itself are developers testing an agent.',
     opts:[['Web, chat or mobile app (shown)','The user signs in to Cognito through the app. The app calls InvokeAgentRuntime with the user\'s JWT, either from its web front end (a JWT, so no AWS keys in the browser) or through its backend. The agent sees the real user, so Policy rules and memory can be per user.'],
@@ -1172,69 +1279,65 @@ const D = {
   identity:{tag:['aws','AgentCore'],icon:'agentcore',title:'AgentCore Identity',what:'Agent identity and credential management. It validates inbound user tokens and keeps outbound credentials (OAuth clients, API keys) in a token vault, so agent code never handles raw secrets.',
     cfg:['Inbound: customJWTAuthorizer points at the Cognito discovery URL and checks signature, expiry and client','Outbound to Arango (Pattern A): not held here. Arango only accepts its own JWTs, which expire, so the Gateway interceptor Lambda mints them from a service user in Secrets Manager','Outbound to the bridge (Pattern B): an OAuth client or IAM credential that the bridge\'s Runtime inbound authorizer accepts'],snips:['runtimeAuthorizer'],cog:true,links:[['Gateway outbound auth','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-building-adding-targets-authorization.html'],['Runtime inbound auth','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html']]},
   runtime:{tag:['aws','AgentCore'],icon:'agentcore',title:'AgentCore Runtime: your agent',what:'Serverless, session-isolated hosting for the agent. It works with any framework (Strands, LangGraph, CrewAI, LlamaIndex, OpenAI Agents SDK) and any model.',
-    cfg:['The agent code connects to Gateway as an MCP client over streamable HTTP','The system prompt steers the agent to Arango tools and asks for citations','Optional VPC mode (ENIs in your subnets) for direct private egress (Pattern B)','Sessions run in isolated microVMs; long-running async work is supported'],snips:['agent'],links:[['Runtime VPC config','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html']]},
+    cfg:['The agent code connects to Gateway as an MCP client over streamable HTTP','The system prompt steers the agent to Arango tools and asks for citations','Optional VPC mode (ENIs in your subnets) for direct private egress (Pattern B)','Sessions run in isolated microVMs; long-running async work is supported','Which token the agent presents to Gateway decides who Gateway sees. Its own client-credentials token (the default) identifies the agent. For per-user Policy rules or per-user Arango tokens, allowlist the Authorization header on the Runtime and forward the user\'s JWT'],snips:['agent','runtimeHeaders'],links:[['Runtime VPC config','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html'],['Request header allowlist','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-header-allowlist.html']]},
   memory:{tag:['aws','AgentCore · optional'],icon:'agentcore',title:'AgentCore Memory (optional)',what:'Managed memory for the agent itself: what this user said in this session (short-term events) and what the agent has learned about this user across sessions (long-term records, such as preferences, facts and summaries). It is not where enterprise knowledge lives, and this architecture works without it.',
     cmp:[['','AgentCore Memory','Arango (Context Graph)'],
       ['Holds','Per-user, per-session agent state: turns, preferences, summaries','Shared enterprise knowledge: documents, entities, relationships, embeddings'],
       ['Written by','The agent, during conversations','AutoGraph and importers, from source systems'],
       ['Scoped to','An actor (user) and session; namespaces per strategy','Partitions and RBAC; shared across users and agents'],
-      ['Retrieval','Last N turns; semantic search over extracted records','Arango.ai (Instant, Local, Global, Deep Search), AQL, graph traversal'],
+      ['Retrieval','Last N turns; semantic search over extracted records','AutoRAG (Instant, Local, Global, Deep Search), AQL, graph traversal'],
       ['Ops','Fully managed, with built-in extraction strategies','Part of the Arango deployment you already run']],
     opts:[['Use AgentCore Memory (shown)','Least code. Pick it when you want conversation history and user preferences without designing a schema. It keeps agent state on AWS, separate from the knowledge base.'],
       ['Keep agent memory in Arango','Store sessions, turns and extracted facts as documents and edges that link to entities in the Context Graph (for example user → asked_about → product). Memory then joins graph traversal and vector search in one AQL query, but you build the extraction and retention logic, for example as tools on the Pattern B MCP bridge.'],
-      ['Skip it','For single-shot Q&A, the request already carries everything Arango.ai needs; Runtime sessions keep short context on their own.']],
+      ['Skip it','For single-shot Q&A, the request already carries everything AutoRAG needs; Runtime sessions keep short context on their own.']],
     cfg:['Treat Arango as the system of record for knowledge; memory is personalization, not truth','Don\'t write retrieved passages into long-term memory as facts; store citations instead and re-query Arango, so answers follow source updates and RBAC','Key memory by the user identity from the Cognito JWT, so one user\'s memory never personalizes another\'s answers'],
     snips:['memoryCreate','memoryArango'],cog:true,
     links:[['AgentCore Memory','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory.html'],['Get started with AgentCore Memory','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-get-started.html']]},
   policy:{tag:['aws','AgentCore'],icon:'agentcore',title:'AgentCore Policy',what:'Deterministic guardrails that intercept every Gateway tool call before it runs. Rules are written in natural language or in a Cedar-compatible policy language.',
-    cfg:['Allow Arango.ai queries only for specific roles or agents','Constrain arguments, for example restrict partition_ids to the caller\'s business unit','Block execute-aql-query for agents that only need retrieval'],snips:['cedar'],links:[['AgentCore Policy','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.html']]},
+    cfg:['Allow AutoRAG queries only for specific roles or agents','Constrain arguments, for example restrict partition_ids to the caller\'s business unit','Block execute-aql-query for agents that only need retrieval'],snips:['cedar'],links:[['AgentCore Policy','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.html']]},
   gateway:{tag:['aws','AgentCore'],icon:'agentcore',title:'AgentCore Gateway',what:'Gives the agent one MCP endpoint that combines all targets into a single tools/list. It converts OpenAPI APIs into MCP tools and proxies existing MCP servers.',
-    cfg:['Target 1: OpenAPI target → Arango.ai /v1/graphrag-query (tool: ask_enterprise_knowledge). The schema is in the Arango.ai pop-up.','Target 2: MCP server target → Arango MCP Server (fetch-schemas, execute-aql-query…). The config is in the MCP Server pop-up.','privateEndpoint (VPC Lattice) + routingDomain → the AMP PrivateLink interface endpoint','Semantic tool search keeps large catalogs usable; tool names follow target___tool','A REQUEST interceptor Lambda sets Authorization: Bearer <Arango JWT> on calls to the Arango targets (see the interceptor pop-up)'],snips:['gatewayTargets'],links:[['Supported targets','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-supported-targets.html'],['OpenAPI targets','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-schema-openapi.html'],['VPC egress','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html']]},
-  bridge:{tag:['aws','Pattern B'],icon:'agentcore',title:'Arango MCP bridge (on Runtime)',what:'Optional custom MCP server hosted on AgentCore Runtime. It wraps Arango.ai and AQL behind curated, domain-specific tools and adds logic that a pure OpenAPI mapping can\'t express. It is required for Simple Ontology questions, where each tool runs one fixed, parameterized AQL traversal through the Arango MCP Server.',
+    cfg:['Target 1: OpenAPI target → AutoRAG /v1/graphrag-query (tool: ask_enterprise_knowledge). The schema is in the AutoRAG pop-up.','Target 2: MCP server target → Arango MCP Server (fetch-schemas, execute-aql-query…). The config is in the MCP Server pop-up.','privateEndpoint (VPC Lattice) + routingDomain → the AMP PrivateLink interface endpoint','Semantic tool search keeps large catalogs usable; tool names follow target___tool','A REQUEST interceptor Lambda sets Authorization: Bearer <Arango JWT> on calls to the Arango targets (see the interceptor pop-up)'],snips:['gatewayTargets'],links:[['Supported targets','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-supported-targets.html'],['OpenAPI targets','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-schema-openapi.html'],['VPC egress','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html']]},
+  bridge:{tag:['aws','Pattern B'],icon:'agentcore',title:'Arango MCP bridge (on Runtime)',what:'Optional custom MCP server hosted on AgentCore Runtime. It wraps AutoRAG and AQL behind curated, domain-specific tools and adds logic that a pure OpenAPI mapping can\'t express. It is required for Deterministic Graph Traversal questions, where each tool runs one fixed, parameterized AQL traversal through the Arango MCP Server.',
     cfg:['Built with FastMCP or the MCP SDK; deployed on Runtime with the MCP protocol','Mints and refreshes Arango JWTs using credentials in Secrets Manager','Can enforce partitions, reshape citations, and report progress on long Deep Search runs','Registered in Gateway as an MCP server target whose endpoint is the bridge\'s Runtime invocation URL, so its tools join the combined tools/list','Gateway → Runtime traffic stays on the AWS backbone; outbound auth can be IAM (SigV4), OAuth client credentials or token exchange'],snips:['bridge','bridgeOnt'],links:[['Gateway MCP server targets','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-MCPservers.html'],['Runtime as a private MCP target','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html']]},
-  obs:{tag:['aws','AWS'],icon:'cloudwatch',title:'Amazon CloudWatch (AgentCore Observability)',what:'Not tied to a single step: it records every step that passes through AgentCore (Runtime, Identity, Policy, Gateway, Memory). AgentCore services publish built-in metrics, and Gateway adds spans and logs. Spans for each agent step and model call come from instrumenting the agent with OpenTelemetry (ADOT); CloudWatch collects them all. Pair them with Arango.ai query history for an end-to-end audit trail.',
+  obs:{tag:['aws','AWS'],icon:'cloudwatch',title:'Amazon CloudWatch (AgentCore Observability)',what:'Not tied to a single step: it records every step that passes through AgentCore (Runtime, Identity, Policy, Gateway, Memory). AgentCore services publish built-in metrics, and Gateway adds spans and logs. Spans for each agent step and model call come from instrumenting the agent with OpenTelemetry (ADOT); CloudWatch collects them all. Pair them with AutoRAG query history for an end-to-end audit trail.',
     cfg:['Trace spans: model reasoning, tools/call → Arango, latency per retrieval mode','Gateway metric EarliestCertificateDaysToExpiry if you use a private CA','Feed AgentCore Evaluations to score answer quality']},
-  bedrock:{tag:['aws','AWS'],icon:'bedrock',title:'Amazon Bedrock models',what:'Foundation models are used in two places: by the agent for reasoning and tool selection, and optionally by Arango.ai and AutoGraph for chat (planning, synthesis) and embeddings.',
-    cfg:['Agent: any Bedrock model (for example Anthropic Claude or Amazon Nova) via the framework\'s Bedrock provider','Models never call tools or Arango themselves: the agent\'s model returns tool-use requests to the agent code, and Arango.ai\'s model returns text to Arango.ai','Arango.ai / AutoGraph support two provider types, openai and custom (OpenAI-compatible). Chat and embeddings are configured separately and can be mixed, so Bedrock can serve chat through custom while another provider serves embeddings. Bedrock isn\'t named in Arango\'s docs.','Chat: Bedrock\'s OpenAI-compatible base URL is https://bedrock-runtime.<region>.amazonaws.com/openai/v1 (AWS recommends it over bedrock-mantle). It authenticates with a Bedrock API key and doesn\'t implement GET /models; test that Arango\'s custom provider works without it.',BEDROCK_EMB,'Keeping inference on Bedrock keeps it inside AWS billing and governance'],
-    links:[['Bedrock endpoints and supported APIs','https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html'],['Bedrock Chat Completions API','https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html'],['Amazon Titan Text Embeddings','https://docs.aws.amazon.com/bedrock/latest/userguide/titan-embedding-models.html'],['Bedrock Access Gateway (aws-samples)','https://github.com/aws-samples/bedrock-access-gateway'],['Arango LLM providers','https://docs.arango.ai/contextual-data-platform/llm-models/']]},
+  bedrock:{tag:['aws','AWS'],icon:'bedrock',title:'Amazon Bedrock models',what:'Foundation models are used in two places: by the agent for reasoning and tool selection, and optionally by Arango.ai for chat and embeddings: AutoGraph while it builds the Context Graph, and AutoRAG while it plans and writes answers.',
+    cfg:['Agent: any Bedrock model (for example Anthropic Claude or Amazon Nova) via the framework\'s Bedrock provider','Models never call tools or Arango themselves: the agent\'s model returns tool-use requests to the agent code, and AutoRAG\'s model returns text to AutoRAG','AutoGraph and AutoRAG support two provider types, openai and custom (OpenAI-compatible). Chat and embeddings are configured separately and can be mixed. Bedrock isn\'t named in Arango\'s docs.','Chat: Bedrock is only partly OpenAI-compatible. Its base URL https://bedrock-runtime.<region>.amazonaws.com/openai/v1 (the endpoint AWS recommends for new applications) serves Chat Completions and Responses for a subset of models: OpenAI, Mistral, DeepSeek, Qwen and others, but not Anthropic Claude or Amazon Nova. It authenticates with a Bedrock API key. GET /models is implemented only on the bedrock-mantle endpoint, so test whether Arango\'s custom provider needs it.',BEDROCK_EMB,'Credential: Arango.ai calls the model as an application, with one Bedrock API key or IAM role limited to the chosen models. It is not per user. Arango RBAC already decides who may run an AutoRAG query or an AutoGraph build.','Network path on EKS: a Bedrock interface VPC endpoint (and the shim, if used) in the same VPC, so inference traffic stays private.','Network path on AMP: AMP takes a model endpoint and a credential, and works with any endpoint it can reach. The PrivateLink connection to your deployment is one-way (your VPC calls Arango), so it does not carry this call. Point AMP at Bedrock\'s regional endpoint, or at a shim that is reachable from AMP, with the credential you issue.','Keeping inference on Bedrock keeps it inside AWS billing and governance'],
+    links:[['Bedrock endpoints and supported APIs','https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html'],['Bedrock Chat Completions API','https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html'],['Bedrock model and API compatibility','https://docs.aws.amazon.com/bedrock/latest/userguide/models-api-compatibility.html'],['Amazon Titan Text Embeddings','https://docs.aws.amazon.com/bedrock/latest/userguide/titan-embedding-models.html'],['Bedrock Access Gateway (aws-samples)','https://github.com/aws-samples/bedrock-access-gateway'],['Arango LLM providers','https://docs.arango.ai/contextual-data-platform/llm-models/']]},
   interceptor:{tag:['aws','Pattern A'],icon:'lambda',title:'Gateway REQUEST interceptor (AWS Lambda)',what:'Supplies the credential Gateway sends to Arango. Arango accepts only its own JWTs, not Cognito or other IdP tokens, and they expire, so a static credential in AgentCore Identity can\'t do this job. Gateway calls this Lambda before every target call; for Arango tools it returns Authorization: Bearer <Arango JWT>, which Gateway forwards in place of any credential-provider value. AUTH_MODE sets where that JWT comes from: a service account, the calling user, or both.',
-    cfg:['Service account (AMP and EKS today): logs in a dedicated Arango user from Secrets Manager with POST /_open/auth, caches the 1-hour JWT and renews it 5 minutes early. Needs VPC access to Arango. Arango sees one identity','Per user (self-managed EKS only; AMP does not trust customer keys): signs a 10-minute ES256 JWT for the calling user with a KMS key whose public key is in Arango\'s --server.jwt-secret-folder (ArangoDB 3.12.8+). No password and no call to Arango; RBAC and logs apply per user','Per user also needs: the agent forwards the user\'s Cognito JWT to Gateway (not its own client-credentials token), passRequestHeaders on the interceptor, and a matching Arango user with roles for every Cognito user','Both: per-user tokens for human callers, the service account for client-credentials callers such as scheduled jobs','Injects tokens only for arango-autorag___ and arango-aql___ tools; leaves other targets\' credentials alone','Gateway\'s inbound authorizer has already validated the user JWT; the Lambda can re-validate it as defense in depth','Service-account alternative to hourly logins: a personal access token (POST /_api/token/<user>) rotated every 90 days. Needs Arango to raise --auth.maximal-access-token-expiry-time to at least 100 days (default 7) and to confirm that Arango.ai accepts these tokens'],
+    cfg:['Service account (AMP and EKS): logs in a dedicated Arango user from Secrets Manager with POST /_open/auth, caches the 1-hour JWT and renews it 5 minutes early. Needs VPC access to Arango. Arango sees one identity','Per user (self-managed EKS only; AMP does not trust customer keys): signs a 10-minute ES256 JWT for the calling user with a KMS key whose public key is in Arango\'s --server.jwt-secret-folder (ArangoDB 3.12.8+). No password and no call to Arango; RBAC and logs apply per user','Per user also needs: the agent forwards the user\'s Cognito JWT to Gateway (not its own client-credentials token; see the Runtime pop-up), passRequestHeaders on the interceptor, and a matching Arango user with roles for every Cognito user','Per user maps names, it does not copy them: the Arango user is a fixed prefix plus the Cognito name (cog-<name>), so nobody can register a Cognito name such as root and be signed in as that Arango account','Both: per-user tokens for human callers, the service account for client-credentials callers such as scheduled jobs','Injects tokens only for arango-autorag___ and arango-aql___ tools; leaves other targets\' credentials alone','The gateway\'s JWT inbound authorizer is mandatory in per-user and both modes. It is the only signature check on the user\'s token; the Lambda just decodes it. The Lambda can verify it again as defense in depth'],
     cfgH:'Two ways to get the Arango JWT',snips:['interceptorGateway','interceptorLambda','perUserSetup'],links:[['Gateway interceptors','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-interceptors.html'],['Interceptor types','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-interceptors-types.html'],['Header propagation','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-headers.html'],['AWS blog: custom auth with a REQUEST interceptor','https://aws.amazon.com/blogs/security/implement-custom-authentication-for-tools-integration-using-request-lambda-interceptor-in-agentcore-gateway/'],['Arango JWT authentication','https://docs.arango.ai/arangodb/stable/develop/http-api/authentication/']]},
   secrets:{tag:['aws','AWS'],icon:'secrets',title:'AWS Secrets Manager / KMS',what:'Holds what the interceptor Lambda (Pattern A) or the bridge (Pattern B) turns into Arango JWTs: the service account\'s password in Secrets Manager, and the per-user signing key in KMS. Also holds any private CA certificate that Gateway must trust.',
-    cfg:['Secret arango/agentcore-svc: a dedicated Arango user (not root) with ai-user on the project database and read access only','Rotate the password every 90 days with a Secrets Manager rotation Lambda; token minters reload the secret on a 401','Per-user mode: a KMS ECC_NIST_P256 SIGN_VERIFY key. The Lambda role needs only kms:Sign, and the private key never leaves KMS','Gateway certificateConfigurations can reference a PEM CA in Secrets Manager or S3','Use customer-managed KMS keys where required'],snips:['secretRotation','privateCa'],links:[['Gateway private CA','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html'],['create-api-key-credential-provider','https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-api-key-credential-provider.html']]},
+    cfg:['Secret arango/agentcore-svc: a dedicated Arango user (not root) with ai-user on the project database and read access only','Rotate the password every 90 days with a Secrets Manager rotation Lambda; the Lambda and the bridge read the secret again at each hourly renewal','Per-user mode: a KMS ECC_NIST_P256 SIGN_VERIFY key. The Lambda role needs only kms:Sign, and the private key never leaves KMS','Gateway certificateConfigurations can reference a PEM CA in Secrets Manager or S3','Use customer-managed KMS keys where required'],snips:['secretRotation','privateCa'],links:[['Gateway private CA','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html'],['create-api-key-credential-provider','https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-api-key-credential-provider.html']]},
   eni:{tag:['vpc','Pattern B'],icon:'eni',title:'Runtime VPC-mode ENIs',what:'When AgentCore Runtime runs in VPC mode, the agent or bridge sends traffic from ENIs in your private subnets, straight to Arango\'s private address: the AMP interface endpoint, or the internal NLB on EKS.',
     cfg:['Private subnets in the same Availability Zones as the Arango endpoint','Security group egress: 8529 to the endpoint\'s security group only','Without internet access, Runtime needs VPC endpoints for ecr.api, ecr.dkr, logs and an S3 gateway endpoint (image layers), plus Bedrock and Secrets Manager as used','Subnets must be in AgentCore-supported Availability Zone IDs'],snips:['runtimeVpc'],links:[['Runtime VPC config','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html']]},
   lattice:{tag:['vpc','Networking'],icon:'lattice',title:'Amazon VPC Lattice (Gateway private egress)',what:'When a Gateway target sets privateEndpoint, AgentCore creates a VPC Lattice resource gateway (ENIs in your subnets) and manages the resource configuration in its own account. Gateway uses it to reach private targets without any public exposure.',
-    cfg:['managedVpcResource: vpcIdentifier, subnetIds, securityGroupIds','routingDomain = the interface endpoint DNS name. Traffic goes through PrivateLink, while TLS SNI and Host still match the AMP certificate','Gateways with private targets need an inbound authorizer, unless an interceptor Lambda is configured'],snips:['privateEndpoint'],links:[['Gateway VPC egress','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html'],['Private resources via VPC Lattice','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/vpc-egress-private-endpoints.html']]},
+    cfg:['managedVpcResource: vpcIdentifier, subnetIds, securityGroupIds','routingDomain = the interface endpoint DNS name. Traffic goes through PrivateLink, while TLS SNI and Host still match the AMP certificate','AgentCore lets a gateway with private targets run without an inbound authorizer when an interceptor Lambda is configured. Do not use that here: keep the JWT authorizer, because per-user mode relies on it'],snips:['privateEndpoint'],links:[['Gateway VPC egress','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html'],['Private resources via VPC Lattice','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/vpc-egress-private-endpoints.html']]},
   vpce:{tag:['vpc','Networking'],icon:'privatelink',title:'Interface VPC endpoint (AWS PrivateLink)',what:'The customer-side endpoint for the AMP endpoint service. It makes the Arango deployment reachable on private IPs in your VPC.',
     cfg:['Create an interface endpoint for the service name that AMP provides','The AWS principal you register in AMP must match the one that verifies the endpoint service','Default hostname https://<endpoint_id>-pe.arangodb.cloud; custom DNS optional'],snips:['vpceCli'],links:[['AMP: private endpoint deployments',PE_DOC],['AWS PrivateLink','https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html']]},
   eps:{tag:['ar','AMP'],icon:'arango',title:'AMP private endpoint service',what:'AMP can switch a deployment to a private endpoint backed by an AWS PrivateLink endpoint service. Only the AWS principals you allowlist can connect.',
-    cfg:['Switch an existing AMP deployment to a private endpoint, add your AWS account ID as a principal, and AMP creates the endpoint service','You then create an interface endpoint in your VPC; Arango recommends the same region','Default hostname: https://<endpoint_id>-pe.arangodb.cloud with a well-known certificate; custom DNS is optional','The deployment is no longer reachable from the internet (except via the AMP dashboard). Principals can\'t change once connected, and reverting needs Arango support','Not documented: whether Arango.ai and the MCP Server use this same endpoint, and which AMP package includes private endpoints. Confirm with Arango'],links:[['AMP: private endpoint deployments',PE_DOC]]},
+    cfg:['Switch an existing AMP deployment to a private endpoint, add your AWS account ID as a principal, and AMP creates the endpoint service','You then create an interface endpoint in your VPC; Arango recommends the same region','Default hostname: https://<endpoint_id>-pe.arangodb.cloud with a well-known certificate; custom DNS is optional','The deployment is no longer reachable from the internet (except via the AMP dashboard). Principals can\'t change once connected, and reverting needs Arango support','Arango.ai (AutoGraph and AutoRAG) and the MCP Server are served through this same private endpoint as the database'],links:[['AMP: private endpoint deployments',PE_DOC]]},
   nlb:{tag:['vpc','Networking'],icon:'elb',title:'Internal Network Load Balancer',what:'On self-managed EKS, a Kubernetes Service of type LoadBalancer (AWS Load Balancer Controller) gives Arango a private address in your VPC. It replaces the whole PrivateLink chain used with AMP.',
     cfg:['Scheme internal, IP targets, listener on 8529, security group open only to the Lattice resource and Runtime ENIs','Gateway reaches it through privateEndpoint with routingDomain set to the NLB DNS name','kube-arangodb issues TLS certificates from its own CA (<deployment>-ca) by default: register that CA with Gateway (certificateConfigurations), or use certificates from your own trusted CA','Add the hostname Gateway connects to (Route 53 name or NLB DNS name) to spec.tls.altNames, or the TLS hostname check fails','Optionally add a Route 53 private hosted zone record such as arango.internal.example.com'],snips:['nlbService'],links:[['CDP on Kubernetes: online setup','https://docs.arango.ai/contextual-data-platform/install-and-upgrade/online-setup/'],['AWS Load Balancer Controller: NLB','https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/service/nlb/'],['Gateway VPC egress','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html']]},
   mcp:{tag:['ar','Arango'],icon:'arango',title:'Arango MCP Server',what:'Arango\'s MCP server for generating and running AQL. It is read-focused, with no tools for creating or dropping databases or collections.',
-    cfg:['Tools: get-aql-manual, fetch-schemas, read-documents-with-filter, execute-aql-query','Good for precise, structured follow-ups (counts, filters, traversals) after Arango.ai answers','Simple Ontology questions: the MCP bridge calls execute-aql-query with a fixed AQL traversal and bind_vars, so the MCP Server is Arango\'s single agentic entry point. If latency matters more than that, the bridge can call the Arango HTTP API (/_api/cursor) directly','Shipped as the arangodb-mcp-server platform service (installed by the Control Plane) and as the arangodb/mcp-arangodb Docker image','On AMP it is not included as a managed service by default: run the container yourself, for example on AgentCore Runtime in VPC mode, and point it at the deployment over PrivateLink','HTTP mode serves MCP at / (port 8080 by default) and needs an Arango bearer token per request; queries run with that user\'s permissions, so use a read-only database user','Registered in Gateway as an MCP server target (snippet below)'],snips:['mcpTarget'],links:[['Arango MCP Server','https://docs.arango.ai/ecosystem/arangodb-mcp-server/'],['arangodb/mcp-arangodb image','https://hub.docker.com/r/arangodb/mcp-arangodb']]},
+    cfg:['Tools: get-aql-manual, fetch-schemas, read-documents-with-filter, execute-aql-query','Good for precise, structured follow-ups (counts, filters, traversals) after AutoRAG answers','Deterministic Graph Traversal questions: the MCP bridge calls execute-aql-query with a fixed AQL traversal and bind_vars, so the MCP Server is Arango\'s single agentic entry point. If latency matters more than that, the bridge can call the Arango HTTP API (/_api/cursor) directly','Shipped as the arangodb-mcp-server platform service (installed by the Control Plane) and as the arangodb/mcp-arangodb Docker image','On AMP the MCP Server is available on request from Arango and is served through the same private endpoint. The alternative is to run the arangodb/mcp-arangodb container yourself, in a bring-your-own-cloud environment or on AgentCore Runtime in VPC mode, and point it at the deployment over PrivateLink','HTTP mode serves MCP at / (port 8080 by default) and needs an Arango bearer token per request; queries run with that user\'s permissions, so use a read-only database user','Registered in Gateway as an MCP server target (snippet below)'],snips:['mcpTarget'],links:[['Arango MCP Server','https://docs.arango.ai/ecosystem/arangodb-mcp-server/'],['arangodb/mcp-arangodb image','https://hub.docker.com/r/arangodb/mcp-arangodb']]},
   autorag:{tag:['ar','Arango'],icon:'arango',title:'AutoRAG (retriever service)',what:'Arango\'s retrieval layer. It runs the retrieval strategy the caller selects (mode or query_type) and returns an LLM-written answer grounded in the Context Graph, with citations.',
-    cfg:['POST /graphrag/retriever/<id>/v1/graphrag-query (also -stream, and GET /health)','mode: INSTANT | DEEP_SEARCH, or query_type 1 Global · 2 Local · 3 Instant · 4 Custom','partition_ids, show_citations, include_metadata, response_instructions, use_cache','RBAC: ai:retriever.query plus database read access with the caller\'s token','Some failures return HTTP 200 with an error payload; handle this in the tool description'],snips:['openapi','autoragCurl'],links:[['Arango.ai','https://docs.arango.ai/contextual-data-platform/autorag/'],['Executing queries','https://docs.arango.ai/contextual-data-platform/autorag/executing-queries/']]},
+    cfg:['POST /graphrag/retriever/<id>/v1/graphrag-query (also -stream, and GET /health)','mode: INSTANT | DEEP_SEARCH, or query_type 1 Global · 2 Local · 3 Instant · 4 Custom','partition_ids, show_citations, include_metadata, response_instructions, use_cache','RBAC: ai:retriever.query plus database read access with the caller\'s token','Some failures return HTTP 200 with an error payload; handle this in the tool description'],snips:['openapi','autoragCurl'],links:[['AutoRAG','https://docs.arango.ai/contextual-data-platform/autorag/'],['Executing queries','https://docs.arango.ai/contextual-data-platform/autorag/executing-queries/']]},
   autograph:{tag:['ar','Arango'],icon:'arango',title:'AutoGraph / Importer',what:'Builds the Context Graph from enterprise content. It extracts entities and relationships, builds community summaries, generates the ontology, and splits the graph into RAG partitions (VectorRAG or FullGraphRAG).',
-    cfg:['Runs offline or continuously; it is not in the agent\'s query path','The partition type determines which Arango.ai search modes are available','The Custom Retriever can also search your existing collections'],links:[['AutoGraph','https://docs.arango.ai/contextual-data-platform/autograph/']]},
+    cfg:['Runs offline or continuously; it is not in the agent\'s query path','The document ingest diagram below this one shows how content gets from AWS into the graph','The partition type determines which AutoRAG search modes are available','The Custom Retriever can also search your existing collections'],links:[['AutoGraph','https://docs.arango.ai/contextual-data-platform/autograph/']]},
   core:{tag:['ar','ArangoDB'],icon:'arango',title:'ArangoDB multi-model core',what:'One engine for graph, document, key-value, vector and full-text search. Every AI artifact (entities, relations, embeddings, summaries) is stored as a collection.',
-    cfg:['Native graph traversals and vector indexes in the same AQL query','Sharded cluster: scale out with DB-Servers and Coordinators','On AMP: HA across Availability Zones, managed backups, zero-downtime upgrades. On EKS: the operator manages the cluster, and you own backups and upgrades','The same data serves both the AQL tools and Arango.ai, with no copies to keep in sync'],links:[['What is Arango?','https://docs.arango.ai/get-started/what-is-arango/']]},
+    cfg:['Native graph traversals and vector indexes in the same AQL query','Sharded cluster: scale out with DB-Servers and Coordinators','On AMP: HA across Availability Zones, managed backups, zero-downtime upgrades. On EKS: the operator manages the cluster, and you own backups and upgrades','The same data serves both the AQL tools and AutoRAG, with no copies to keep in sync'],links:[['What is Arango?','https://docs.arango.ai/get-started/what-is-arango/']]},
   rbac:{tag:['ar','Arango'],icon:'arango',title:'Platform RBAC & Arango Control Plane',what:'The Arango Control Plane (ACP) installs and manages AI services. RBAC roles control who can query or configure them.',
-    cfg:['ai-user: run queries · ai-developer: also change the model configuration','Scope roles to the project database','Install permission: ai:acp.service.manage on ai:database:<db>'],links:[['Arango.ai RBAC','https://docs.arango.ai/contextual-data-platform/autorag/rbac/'],['Control Plane RBAC','https://docs.arango.ai/contextual-data-platform/control-plane-acp/rbac/']]}
+    cfg:['ai-user: run queries · ai-developer: also change the model configuration','Scope roles to the project database','Install permission: ai:acp.service.manage on ai:database:<db>'],links:[['AutoRAG RBAC','https://docs.arango.ai/contextual-data-platform/autorag/rbac/'],['Control Plane RBAC','https://docs.arango.ai/contextual-data-platform/control-plane-acp/rbac/']]}
 };
 const DX = {eks:{
-  gateway:{cfg:['Target 1: OpenAPI target → Arango.ai /v1/graphrag-query (tool: ask_enterprise_knowledge). The schema is in the Arango.ai pop-up.','Target 2: MCP server target → Arango MCP Server (fetch-schemas, execute-aql-query…). The config is in the MCP Server pop-up.','privateEndpoint (VPC Lattice) + routingDomain → the internal NLB in front of Arango on EKS','Register the kube-arangodb CA (certificateConfigurations) unless the endpoint uses a public CA','A REQUEST interceptor Lambda sets Authorization: Bearer <Arango JWT> on calls to the Arango targets (see the interceptor pop-up)'],snips:['gatewayTargetsEks']},
-  lattice:{cfg:['managedVpcResource: vpcIdentifier, subnetIds, securityGroupIds','routingDomain = the internal NLB DNS name; the OpenAPI server URL keeps the hostname on the Arango certificate','If Arango uses the operator\'s self-signed CA, register it on the target (certificateConfigurations), and list the hostname in spec.tls.altNames','Gateways with private targets need an inbound authorizer, unless an interceptor Lambda is configured'],snips:['privateEndpointEks']}
+  gateway:{cfg:['Target 1: OpenAPI target → AutoRAG /v1/graphrag-query (tool: ask_enterprise_knowledge). The schema is in the AutoRAG pop-up.','Target 2: MCP server target → Arango MCP Server (fetch-schemas, execute-aql-query…). The config is in the MCP Server pop-up.','privateEndpoint (VPC Lattice) + routingDomain → the internal NLB in front of Arango on EKS','Register the kube-arangodb CA (certificateConfigurations) unless the endpoint uses a public CA','A REQUEST interceptor Lambda sets Authorization: Bearer <Arango JWT> on calls to the Arango targets (see the interceptor pop-up)'],snips:['gatewayTargetsEks']},
+  lattice:{cfg:['managedVpcResource: vpcIdentifier, subnetIds, securityGroupIds','routingDomain = the internal NLB DNS name; the OpenAPI server URL keeps the hostname on the Arango certificate','If Arango uses the operator\'s self-signed CA, register it on the target (certificateConfigurations), and list the hostname in spec.tls.altNames','AgentCore lets a gateway with private targets run without an inbound authorizer when an interceptor Lambda is configured. Do not use that here: keep the JWT authorizer, because per-user mode relies on it'],snips:['privateEndpointEks']}
 }};
 function det(id){const base=D[id];const o=(DX[host]||{})[id];return o?Object.assign({},base,o):base;}
 
 /* ---------- container details ---------- */
 const CD = {
-  'c-users':{tag:['mut','External'],title:'Users',what:'The people who use the client app: employees, partners or customers, on their own devices. They sign in to the client app, never to AWS or AgentCore directly.',
-    cfg:['Identity comes from Cognito, or from a corporate IdP federated into Cognito','Automated callers (scheduled or event-driven jobs) have no person behind them; they live inside the AWS account with the client app'],cog:true},
-  people:{tag:['mut','External'],icon:'users',title:'Users',what:'People using the client app from a browser or mobile device. They sign in to the app through Amazon Cognito, never to AgentCore directly.',
-    cfg:['Sign-in happens in step 1, inside the client app','Everything they see, including citations, comes back through the client app'],cog:true},
   'c-region':{tag:['aws','AWS'],icon:'g-region',title:'AWS Region',what:'Everything runs in one AWS Region: the agent platform, the customer VPC, and Arango on AWS.',
     cfg:['Low latency between Gateway and Arango (the retrieval hop is on the critical path)','No cross-region data transfer charges','Data residency: knowledge, prompts and traces stay in one region','Check AgentCore service availability in the region you choose']},
   'c-account':{tag:['aws','AWS'],icon:'g-account',title:'Customer AWS account',what:'The customer\'s own AWS account. It holds the agent, its tools configuration, identity, the private network path to Arango, and all logs and traces. With AMP, the database runs in an Arango-operated account.',
@@ -1242,11 +1345,11 @@ const CD = {
   'c-agentcore':{tag:['aws','AgentCore'],icon:'agentcore',title:'Amazon Bedrock AgentCore',what:'A modular agent platform. Each service can be used on its own; this architecture uses Runtime, Gateway, Identity, Policy and Observability, plus Memory as an option.',
     cfg:['Works with any framework and any model','MCP and A2A protocol support','Other services you can add: Code Interpreter, Browser, Evaluations, Registry'],links:[['What is AgentCore?','https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html']]},
   'c-vpc':{tag:['vpc','Networking'],icon:'g-vpc',title:'Customer VPC',what:'Private subnets that carry all traffic to Arango. Nothing in the retrieval path uses a public endpoint.',
-    cfg:['Pattern A: Gateway enters through a managed VPC Lattice resource','Pattern B: the Runtime-hosted bridge enters through VPC-mode ENIs','Both leave through one interface endpoint to the AMP PrivateLink service','Security groups allow only 8529 to the endpoint']},
-  'c-deploy':{tag:['ar','Arango'],icon:'arango',title:'Arango Contextual Data Platform deployment',what:'One deployment that runs the database and the Agentic AI Suite services (AutoGraph, Arango.ai) plus platform services such as the MCP Server. The Arango Control Plane manages them.',
-    cfg:['Kubernetes-native; deployed by the kube-arangodb operator','The Agentic AI Suite (AutoGraph, Arango.ai) is a separately licensed add-on to the Platform Suite','AI outputs (graphs, embeddings, summaries) are stored as Arango collections','Each platform release bundles a fixed set of service versions; pin them for demos'],links:[['Features and licensing',LIC_DOC],['Service versions','https://docs.arango.ai/contextual-data-platform/release-notes/service-versions/']]},
+    cfg:['Pattern A: Gateway enters through a managed VPC Lattice resource','Pattern B: the Runtime-hosted bridge enters through VPC-mode ENIs','Both leave through one interface endpoint to the AMP PrivateLink service','The interceptor Lambda (Pattern A) is attached to these subnets, so in service-account mode it can log in to Arango over the same path','Security groups allow only 8529 to the endpoint']},
+  'c-deploy':{tag:['ar','Arango'],icon:'arango',title:'Arango Contextual Data Platform deployment',what:'One deployment that runs the database and the Agentic AI Suite, which is Arango.ai (AutoGraph and AutoRAG), plus platform services such as the MCP Server. The Arango Control Plane manages them.',
+    cfg:['Kubernetes-native; deployed by the kube-arangodb operator','The Agentic AI Suite (Arango.ai: AutoGraph and AutoRAG) is a separately licensed add-on to the Platform Suite','AI outputs (graphs, embeddings, summaries) are stored as Arango collections','Each platform release bundles a fixed set of service versions; pin them for demos'],links:[['Features and licensing',LIC_DOC],['Service versions','https://docs.arango.ai/contextual-data-platform/release-notes/service-versions/']]},
   'c-arango':{tag:['ar','Arango'],icon:'arango',title:'Arango on AWS: Arango Managed Platform',what:'Shown here: AMP. Arango runs the deployment for you in an Arango-operated AWS account in the same region, and you reach it privately over AWS PrivateLink.',
-    opts:[['Arango Managed Platform (AMP), shown','HA across Availability Zones, managed backups and zero-downtime upgrades. Private endpoint via PrivateLink (same region recommended). Credential: Arango bearer token. The Contextual Data Platform (with Arango.ai) on AMP is available on request from Arango.'],
+    opts:[['Arango Managed Platform (AMP), shown','HA across Availability Zones, managed backups and zero-downtime upgrades. Private endpoint via PrivateLink (same region recommended). Credential: Arango bearer token. Arango.ai (AutoGraph and AutoRAG) and the MCP Server run on AMP behind the same private endpoint; they are enabled on request, so ask Arango for them when you order the deployment.'],
           ['Self-managed on Amazon EKS / Kubernetes','The Contextual Data Platform runs with the kube-arangodb operator in your own account and VPC. There is no PrivateLink; Gateway reaches an internal NLB. Switch Hosting to "Self-managed on EKS" to see it.']],
     cfg:['Only the network hop to Arango and the credential type change between options','Arango runs on any Kubernetes cluster, anywhere.'],links:[['AMP private endpoints',PE_DOC],['Arango Managed Platform','https://docs.arango.ai/amp/'],['Features and licensing',LIC_DOC]]}
 };
@@ -1254,11 +1357,11 @@ const CDX = {eks:{
   'c-account':{what:'The customer\'s own AWS account. In the self-managed option it holds everything: the agent, the tools configuration, identity, Arango on EKS, and all logs and traces.',
     cfg:['Data never leaves the customer account; no cross-account network path','IAM execution roles for Runtime and Gateway, scoped to the specific targets they call','One AWS bill for AgentCore, Bedrock and EKS/EC2, plus the Arango license']},
   'c-vpc':{what:'Private subnets that host the EKS worker nodes and carry all traffic to Arango. Nothing in the retrieval path uses a public endpoint.',
-    cfg:['Pattern A: Gateway enters through a managed VPC Lattice resource and goes straight to the internal NLB','Pattern B: the Runtime-hosted bridge reaches the internal NLB from VPC-mode ENIs','No PrivateLink endpoint service or interface endpoint is needed','Security groups allow only 8529 from the Lattice resource and Runtime ENIs']},
+    cfg:['Pattern A: Gateway enters through a managed VPC Lattice resource and goes straight to the internal NLB','Pattern B: the Runtime-hosted bridge reaches the internal NLB from VPC-mode ENIs','No PrivateLink endpoint service or interface endpoint is needed','The interceptor Lambda (Pattern A) is attached to these subnets, so in service-account mode it can log in to Arango through the NLB','Security groups allow only 8529 from the Lattice resource, the interceptor Lambda and Runtime ENIs']},
   'c-arango':{icon:'eks',title:'Arango on AWS: self-managed on Amazon EKS',what:'Shown here: the Contextual Data Platform deployed with the kube-arangodb operator on an EKS cluster in the customer\'s own account and VPC. Use this when the customer doesn\'t use AMP or needs the data in their own account.',
     opts:[['Self-managed on Amazon EKS / Kubernetes, shown','You run it: the operator handles the cluster, and you own upgrades, backups and capacity. An internal NLB gives it a private address, so there is no PrivateLink. Credential: Arango bearer token, or your own OIDC if configured.'],
           ['Arango Managed Platform (AMP)','Arango runs it for you in an Arango-operated account in the same region, reached over PrivateLink. Switch Hosting to "Arango Managed Platform" to see it.']],
-    cfg:['Licensing: Platform Suite, plus the separately licensed Agentic AI Suite for AutoGraph and Arango.ai','Plain Arango without the platform gives you the database and MCP Server (AQL tools) but not Arango.ai','Arango runs on any Kubernetes cluster, anywhere.'],snips:['eks','nlbService'],links:[['kube-arangodb: Platform',KUBE_DOC],['Features and licensing',LIC_DOC],['AWS Load Balancer Controller: NLB','https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/service/nlb/']]}
+    cfg:['Licensing: Platform Suite, plus the separately licensed Agentic AI Suite for Arango.ai (AutoGraph and AutoRAG)','Plain Arango without the platform gives you the database and MCP Server (AQL tools) but not Arango.ai','Arango runs on any Kubernetes cluster, anywhere.'],snips:['eks','nlbService'],links:[['kube-arangodb: Platform',KUBE_DOC],['Features and licensing',LIC_DOC],['AWS Load Balancer Controller: NLB','https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/service/nlb/']]}
 }};
 function cdet(id){const base=CD[id];const o=(CDX[host]||{})[id];return o?Object.assign({},base,o):base;}
 
@@ -1268,7 +1371,7 @@ function cdet(id){const base=CD[id];const o=(CDX[host]||{})[id];return o?Object.
 const STEPS = [
   {t:'Sign in, get a JWT',s:'The user opens the client app; the app signs them in with Amazon Cognito and gets back a JWT.',
    d:['The user opens the client app, which runs in the customer\'s AWS account. The app sends the user to the Cognito user pool (hosted UI, SDK or federated SSO), and Cognito returns an OIDC access token, a signed JWT, to the app. The user never signs in to AgentCore itself.','That token is the only credential the app sends to AWS; it identifies the user and the app client. An automated caller (a scheduled or event-driven job) skips the user sign-in and gets a machine token with the client-credentials grant.'],
-   n:['people','user','cognito'],e:['e0','e1'],snips:['cognitoAuth'],cog:true},
+   n:['user','cognito'],e:['e0','e1'],snips:['cognitoAuth'],cog:true},
   {t:'Invoke the agent with the JWT',s:'The app calls AgentCore Runtime with the JWT as a bearer token.',
    d:['The app, from the browser or from its backend, calls InvokeAgentRuntime over HTTPS with Authorization: Bearer <JWT> and a session ID.','AgentCore routes the request to an isolated microVM session for that conversation.'],
    n:['user','runtime'],e:['e2'],snips:['invoke']},
@@ -1281,7 +1384,7 @@ const STEPS = [
    o:{s:'The agent asks its Bedrock model what to do; the model picks a named tool and fills in its parameters.',
       d:['The agent (for example Strands) sends the question, the system prompt and the available tool list to a Bedrock model.','The model never calls tools itself. For a simple, structured question it picks a named bridge tool and fills in its parameters, for example get_part_suppliers with part_id AR3-FC, instead of writing a free-form search question. Control returns to the agent code in Runtime, which makes the call in the next step.']}},
   {t:'Call the MCP tool',s:'The agent calls Gateway over MCP: tools/list, then tools/call.',
-   d:['The agent code in Runtime (not the model) acts as the MCP client to Gateway. It calls tools/list (or, if semantic search was enabled when the gateway was created, the built-in x_amz_bedrock_agentcore_search tool to narrow a large catalog), then tools/call for arango-autorag___ask_enterprise_knowledge.','The agent sees one MCP endpoint, however many targets sit behind it.'],
+   d:['The agent code in Runtime (not the model) acts as the MCP client to Gateway. It calls tools/list (or, if semantic search was enabled when the gateway was created, the built-in x_amz_bedrock_agentcore_search tool to narrow a large catalog), then tools/call for arango-autorag___ask_enterprise_knowledge.','The agent sees one MCP endpoint, however many targets sit behind it.','The bearer token on this call decides who Gateway sees. By default it is the agent\'s own client-credentials token, so Policy and the interceptor see the agent. For per-user rules and per-user Arango tokens, the agent forwards the user\'s JWT instead (see the Runtime pop-up).'],
    n:['runtime','gateway'],e:['e5'],snips:['toolsCall'],
    o:{d:['The agent code in Runtime (not the model) acts as the MCP client to Gateway. It calls tools/list (or the built-in x_amz_bedrock_agentcore_search tool, if semantic search is on), then tools/call for arango-bridge___get_part_suppliers with the parameters the model chose.','The agent sees one MCP endpoint, however many targets sit behind it.'],snips:['toolsCallOnt']}},
   {t:'Authorize & inject credential',s:'Policy approves the call; Gateway attaches the outbound credential.',
@@ -1297,13 +1400,13 @@ const STEPS = [
    },snips:['cedar']},
   {t:'Private hop to Arango',s:{amp:'Gateway reaches Arango privately over VPC Lattice and PrivateLink.',eks:'Gateway reaches Arango privately over VPC Lattice and an internal NLB.'},
    v:{
-    ampA:{d:['Pattern A on AMP: Gateway translates the MCP call into the HTTP request defined by the Arango.ai OpenAPI schema. It sends the request through its managed VPC Lattice resource, then the interface endpoint, then the AMP PrivateLink endpoint service, to the deployment on port 8529.','routingDomain makes traffic go through the interface endpoint while TLS still validates against the deployment hostname.'],
+    ampA:{d:['Pattern A on AMP: Gateway translates the MCP call into the HTTP request defined by the AutoRAG OpenAPI schema. It sends the request through its managed VPC Lattice resource, then the interface endpoint, then the AMP PrivateLink endpoint service, to the deployment on port 8529.','routingDomain makes traffic go through the interface endpoint while TLS still validates against the deployment hostname.'],
           n:['gateway','lattice','vpce','eps','autorag'],e:['e7a','e7b','e7f','e7g']},
-    ampB:{d:['Pattern B on AMP: Gateway forwards the MCP call to the Arango MCP bridge on AgentCore Runtime. The bridge mints or refreshes an Arango token and calls Arango.ai from its VPC-mode ENIs, through the interface endpoint, to the AMP endpoint service.','The bridge can also enforce partitions in code.'],
+    ampB:{d:['Pattern B on AMP: Gateway forwards the MCP call to the Arango MCP bridge on AgentCore Runtime. The bridge mints or refreshes an Arango token and calls AutoRAG from its VPC-mode ENIs, through the interface endpoint, to the AMP endpoint service.','The bridge can also enforce partitions in code.'],
           n:['gateway','bridge','eni','vpce','eps','autorag'],e:['e7c','e7d','e7e','e7f','e7g']},
-    eksA:{d:['Pattern A on EKS: Gateway translates the MCP call into the HTTP request defined by the Arango.ai OpenAPI schema. It sends the request through its managed VPC Lattice resource straight to the internal NLB, which forwards to Arango on port 8529. Everything stays inside the customer\'s VPC.','There is no PrivateLink hop. routingDomain points at the NLB, and Gateway trusts the operator\'s CA through certificateConfigurations.'],
+    eksA:{d:['Pattern A on EKS: Gateway translates the MCP call into the HTTP request defined by the AutoRAG OpenAPI schema. It sends the request through its managed VPC Lattice resource straight to the internal NLB, which forwards to Arango on port 8529. Everything stays inside the customer\'s VPC.','There is no PrivateLink hop. routingDomain points at the NLB, and Gateway trusts the operator\'s CA through certificateConfigurations.'],
           n:['gateway','lattice','nlb','autorag'],e:['e7a','e7b','e7g']},
-    eksB:{d:['Pattern B on EKS: Gateway forwards the MCP call to the Arango MCP bridge on AgentCore Runtime. The bridge calls Arango.ai from its VPC-mode ENIs directly to the internal NLB in the same VPC.','The bridge can also enforce partitions in code.'],
+    eksB:{d:['Pattern B on EKS: Gateway forwards the MCP call to the Arango MCP bridge on AgentCore Runtime. The bridge calls AutoRAG from its VPC-mode ENIs directly to the internal NLB in the same VPC.','The bridge can also enforce partitions in code.'],
           n:['gateway','bridge','eni','nlb','autorag'],e:['e7c','e7d','e7e','e7g']}
    },snips:['autoragCurl'],
    o:{s:{amp:'The bridge reaches the Arango MCP Server privately over PrivateLink.',eks:'The bridge reaches the Arango MCP Server privately over an internal NLB.'},
@@ -1313,32 +1416,32 @@ const STEPS = [
        eksB:{d:['Gateway forwards the MCP call to the Arango MCP bridge on AgentCore Runtime. The bridge tool holds a fixed AQL traversal: it fills in the bind variables from the tool arguments and mints or refreshes an Arango token.','Acting as an MCP client, the bridge calls the Arango MCP Server\'s execute-aql-query tool (aql_query plus bind_vars) from its VPC-mode ENIs directly to the internal NLB in the same VPC.'],
              n:['gateway','bridge','eni','nlb','mcp'],e:['e7c','e7d','e7e','e7m']}
       },snips:['bridgeOnt'],
-      x:'Only the Arango MCP Server receives this call; Arango.ai is not used. Sending every agent query through the MCP Server gives Arango one agentic point of entry to manage, so security features added to the MCP Server later apply here without changes to the bridge. If latency matters more than that Arango-centric security, change the bridge to call the Arango HTTP API (/_api/cursor, same AQL and bind variables) directly and skip the MCP Server hop. The endpoint service and the load balancer only carry traffic; they do no authentication.'},
-   x:'Only Arango.ai receives this call. The MCP Server sits behind the same private path, but Gateway reaches it only when the agent calls one of its AQL tools, for example as a follow-up in step 12. The endpoint service and the load balancer only carry traffic; they do no authentication.'},
-  {t:'Check permissions',s:'Arango.ai checks the caller\'s token with the platform\'s RBAC before it runs anything.',
-   d:['Arango.ai checks a permission for every request: ai:retriever.query on the project database, decided by the platform\'s authorization service (RBAC & Control Plane). It also checks that the token has read access to the data before the query starts.','A missing or expired token returns 401, a missing permission returns 403, and an unreachable authorization service returns 503. No retrieval happens until both checks pass.','The token belongs to the Arango service user, so RBAC limits what the agent as a whole can read. Per-user limits come from AgentCore Policy in step 6.'],
+      x:'Only the Arango MCP Server receives this call; AutoRAG is not used. Sending every agent query through the MCP Server gives Arango one agentic point of entry to manage, so security features added to the MCP Server later apply here without changes to the bridge. If latency matters more than that Arango-centric security, change the bridge to call the Arango HTTP API (/_api/cursor, same AQL and bind variables) directly and skip the MCP Server hop. The endpoint service and the load balancer only carry traffic; they do no authentication.'},
+   x:'Only AutoRAG receives this call. The MCP Server sits behind the same private path, but Gateway reaches it only when the agent calls one of its AQL tools, for example as a follow-up in step 12. The endpoint service and the load balancer only carry traffic; they do no authentication.'},
+  {t:'Check permissions',s:'AutoRAG checks the caller\'s token with the platform\'s RBAC before it runs anything.',
+   d:['AutoRAG checks a permission for every request: ai:retriever.query on the project database, decided by the platform\'s authorization service (RBAC & Control Plane). It also checks that the token has read access to the data before the query starts.','A missing or expired token returns 401, a missing permission returns 403, and an unreachable authorization service returns 503. No retrieval happens until both checks pass.','In service-account mode the token belongs to the Arango service user, so RBAC limits what the agent as a whole can read and per-user limits come from AgentCore Policy in step 6. In per-user mode the token names the calling user, and Arango RBAC applies to that user.'],
    n:['autorag','rbac'],e:['e8r'],
    o:{s:'The MCP Server passes the caller\'s token to the database, which checks it with the platform\'s RBAC.',
       d:['The Arango MCP Server needs an Arango bearer token on every request and runs each query with that user\'s permissions. It passes the query and token to the multi-model core, which checks them with RBAC & Control Plane: is the token valid, and may this user read the database and collections the query touches?','A failed check rejects the query before any data is read. Give the bridge a read-only database user, because execute-aql-query accepts any AQL.'],
       n:['mcp','core','rbac'],e:['e8b','e8d']}},
-  {t:'Graph-aware retrieval',s:'Arango.ai plans the search and retrieves from the Context Graph.',
-   d:['Arango.ai Deep Search plans the question as a series of steps. It first runs Global Search once to give the planner context, then runs each step with Local Search over the graph (for example, from the AR3 flight controller to its suppliers), or with the Custom Retriever tools you have defined (for example, vector and full-text search over contract clauses). The matched tools are used for every step.','Every read uses the caller\'s token, so database permissions apply. AutoGraph built this Context Graph ahead of time; it is not in the request path.'],
+  {t:'Graph-aware retrieval',s:'AutoRAG plans the search and retrieves from the Context Graph.',
+   d:['AutoRAG Deep Search plans the question as a series of steps. It first runs Global Search once to give the planner context, then runs each step with Local Search over the graph (for example, from the AR3 flight controller to its suppliers), or with the Custom Retriever tools you have defined (for example, vector and full-text search over contract clauses). The matched tools are used for every step.','Every read uses the caller\'s token, so database permissions apply. AutoGraph built this Context Graph ahead of time; it is not in the request path.'],
    n:['autorag','core'],e:['e8'],
    o:{t:'Run the traversal',s:'The database runs the fixed AQL traversal and returns the rows to the MCP Server.',
-      d:['The multi-model core runs the bridge\'s AQL with the bound values, for example a traversal from the AR3 flight controller through its components to their suppliers. The query text never changes, only the bind variables, so results are deterministic and repeatable.','The MCP Server returns the rows as its tool result. No LLM runs on the Arango side, and Arango.ai and AutoGraph are not in the request path.'],
+      d:['The multi-model core runs the bridge\'s AQL with the bound values, for example a traversal from the AR3 flight controller through its components to their suppliers. The query text never changes, only the bind variables, so results are deterministic and repeatable.','The MCP Server returns the rows as its tool result. No LLM runs on the Arango side: neither half of Arango.ai (AutoGraph, AutoRAG) is in the request path.'],
       n:['mcp','core'],e:['e8b']}},
-  {t:'Grounded synthesis',s:'Arango.ai calls its own LLM to write the answer, and the LLM returns it to Arango.ai.',
-   d:['Arango.ai sends the retrieved context to its own configured OpenAI-compatible LLM (for example Amazon Bedrock through its OpenAI-compatible API), which writes a grounded answer and returns it to Arango.ai. This is a separate model call from the agent\'s in step 4; the two share nothing but the model endpoint.','With show_citations, the answer includes references to source documents and entities. Citations are available for every search type except Global.'],
+  {t:'Grounded synthesis',s:'AutoRAG calls its own LLM to write the answer, and the LLM returns it to AutoRAG.',
+   d:['AutoRAG sends the retrieved context to its own configured OpenAI-compatible LLM (for example a model on Amazon Bedrock, reached directly or through an OpenAI-compatible shim), which writes a grounded answer and returns it to AutoRAG. AutoRAG makes this call as an application, with its own model credential, not the user\'s. The Bedrock pop-up covers the network path on AMP and on EKS. This is a separate model call from the agent\'s in step 4; the two share nothing but the model endpoint.','With show_citations, the answer includes references to source documents and entities. Citations are available for every search type except Global.'],
    n:['autorag','bedrock'],e:['e9']},
-  {t:'Return the tool result',s:{amp:'Arango.ai\'s answer travels back over the same private path to the agent.',eks:'Arango.ai\'s answer travels back over the same private path to the agent.'},
+  {t:'Return the tool result',s:{amp:'AutoRAG\'s answer travels back over the same private path to the agent.',eks:'AutoRAG\'s answer travels back over the same private path to the agent.'},
    v:{
-    ampA:{d:['Arango.ai returns its answer and citations as the HTTP response. It travels back the way the request came: AMP endpoint service, PrivateLink, the VPC endpoint, VPC Lattice, and AgentCore Gateway.','Gateway wraps the HTTP response as the MCP tool result and returns it to the agent code in Runtime. The Bedrock model is not on this path.'],
+    ampA:{d:['AutoRAG returns its answer and citations as the HTTP response. It travels back the way the request came: AMP endpoint service, PrivateLink, the VPC endpoint, VPC Lattice, and AgentCore Gateway.','Gateway wraps the HTTP response as the MCP tool result and returns it to the agent code in Runtime. The Bedrock model is not on this path.'],
           n:['autorag','eps','vpce','lattice','gateway','runtime'],e:['e7g','e7f','e7b','e7a','e5']},
-    ampB:{d:['Arango.ai returns its answer and citations as the HTTP response. It travels back over the AMP endpoint service, PrivateLink and the VPC endpoint to the bridge\'s Runtime ENIs.','The bridge shapes the result into its MCP tool result, which Gateway returns to the agent code in Runtime. The Bedrock model is not on this path.'],
+    ampB:{d:['AutoRAG returns its answer and citations as the HTTP response. It travels back over the AMP endpoint service, PrivateLink and the VPC endpoint to the bridge\'s Runtime ENIs.','The bridge shapes the result into its MCP tool result, which Gateway returns to the agent code in Runtime. The Bedrock model is not on this path.'],
           n:['autorag','eps','vpce','eni','bridge','gateway','runtime'],e:['e7g','e7f','e7e','e7d','e7c','e5']},
-    eksA:{d:['Arango.ai returns its answer and citations as the HTTP response. It travels back the way the request came: the internal NLB, VPC Lattice, and AgentCore Gateway.','Gateway wraps the HTTP response as the MCP tool result and returns it to the agent code in Runtime. The Bedrock model is not on this path.'],
+    eksA:{d:['AutoRAG returns its answer and citations as the HTTP response. It travels back the way the request came: the internal NLB, VPC Lattice, and AgentCore Gateway.','Gateway wraps the HTTP response as the MCP tool result and returns it to the agent code in Runtime. The Bedrock model is not on this path.'],
           n:['autorag','nlb','lattice','gateway','runtime'],e:['e7g','e7b','e7a','e5']},
-    eksB:{d:['Arango.ai returns its answer and citations as the HTTP response. It travels back over the internal NLB to the bridge\'s Runtime ENIs.','The bridge shapes the result into its MCP tool result, which Gateway returns to the agent code in Runtime. The Bedrock model is not on this path.'],
+    eksB:{d:['AutoRAG returns its answer and citations as the HTTP response. It travels back over the internal NLB to the bridge\'s Runtime ENIs.','The bridge shapes the result into its MCP tool result, which Gateway returns to the agent code in Runtime. The Bedrock model is not on this path.'],
           n:['autorag','nlb','eni','bridge','gateway','runtime'],e:['e7g','e7e','e7d','e7c','e5']}
    },
    o:{s:'The query rows travel back over the same private path to the agent.',
@@ -1353,7 +1456,7 @@ const STEPS = [
    n:['runtime','bedrock','user','memory'],e:['e4','e2','e10a'],
    o:{d:['The agent adds the query rows to the conversation and calls its own Bedrock model again (the same exchange as step 4), which writes the final reply from the rows. If it needs more, it calls another bridge tool, which repeats steps 5 to 11. Runtime returns the reply to the client app.','If AgentCore Memory is enabled, the turn is saved as an event for this user and session, and long-term strategies extract preferences or summaries in the background.']}}
 ];
-/* Simple Ontology: merge each step's o overrides; step 10 (index 9) has no Simple Ontology equivalent and is skipped */
+/* Deterministic Graph Traversal: merge each step's o overrides; step 10 (index 9) has no Deterministic Graph Traversal equivalent and is skipped */
 const SKIP_ONT = 9;
 const isSkip = i => qtype==='ont' && i===SKIP_ONT;
 const sObj = i => { const b=STEPS[i]; return (qtype==='ont'&&b.o)?Object.assign({},b,b.o):b; };
@@ -1388,6 +1491,7 @@ function render(){
     if(icon){el('use',{href:'#i-'+icon,x,y,width:30,height:30,'pointer-events':'none'},gz);tx=x+38;}
     const t=el('text',{class:'zl '+z.lc,x:tx,y:y+20},gz);t.textContent=lbl;
   });
+  el('use',{href:'#i-users',x:28,y:374,width:36,height:36,class:'usr','pointer-events':'none'},gz);
   const ge=$('#edges');
   Object.entries(E).forEach(([id,[dv,dash,pat,both]])=>{
     const d=pick(dv); if(!d)return;
@@ -1398,7 +1502,7 @@ function render(){
     el('path',a,ge);
   });
   const gl=$('#labels');
-  LABELS.forEach(([x,y,t,pat])=>{const l=el('text',{class:'elabel'+(pat?' pat-'+pat:''),x:pick(x),y:pick(y)},gl);l.textContent=pick(t);});
+  LABELS.forEach(([x,y,t,pv,cls])=>{const pat=pick(pv||null);const l=el('text',{class:'elabel'+(pat?' pat-'+pat:'')+(cls?' '+cls:''),x:pick(x),y:pick(y)},gl);l.textContent=pick(t);});
   const gn=$('#nodes');
   Object.entries(N).forEach(([id,v])=>{
     const [x,yv,w,h,icon,ov,title,subs,pat,only]=v;
@@ -1407,7 +1511,7 @@ function render(){
     const g=el('g',{class:'node'+(pat?' pat-'+pat:'')+(OPTIONAL.has(id)?' optional':''),'data-id':id,tabindex:0,role:'button','aria-label':title},gn);
     el('rect',{class:'box',x,y,width:w,height:h,rx:9},g);
     const small=h<70, isz=small?34:40;
-    el('use',{href:'#i-'+icon,x:x+12,y:y+(small?15:12),width:isz,height:isz,class:icon==='users'?'usr':''},g);
+    el('use',{href:'#i-'+icon,x:x+12,y:y+(small?15:12),width:isz,height:isz,class:(icon==='users'||icon==='docs')?'usr':''},g);
     if(small){const t=el('text',{class:'t',x:x+58,y:y+38},g);t.textContent=title;}
     else{
       const o=el('text',{class:'ov',x:x+62,y:y+27},g);o.textContent=ov;
@@ -1477,8 +1581,18 @@ function place(){
   }
   pop.style.left=Math.round(c.x)+'px';pop.style.top=Math.round(c.y)+'px';
 }
-function openPop(html,fn){pop.innerHTML=html;pop.classList.add('open');anchorFn=fn;pop.scrollTop=0;place();}
-function closePop(){pop.classList.remove('open');anchorFn=null;clearSel();}
+/* keyboard focus moves into the pop-up when it opens and returns to the element that opened it when it closes */
+let lastFocus=null;
+function openPop(html,fn){
+  if(!pop.contains(document.activeElement))lastFocus=document.activeElement;
+  pop.innerHTML=html;pop.classList.add('open');anchorFn=fn;pop.scrollTop=0;place();pop.focus({preventScroll:true});
+}
+function closePop(){
+  const had=pop.contains(document.activeElement);
+  pop.classList.remove('open');anchorFn=null;clearSel();
+  if(had&&lastFocus&&document.contains(lastFocus)&&lastFocus!==document.body)lastFocus.focus({preventScroll:true});
+  lastFocus=null;
+}
 function clearSel(){svg.querySelectorAll('.sel').forEach(e=>e.classList.remove('sel'));}
 function clearHL(){svg.querySelectorAll('.hl').forEach(e=>e.classList.remove('hl'));}
 
@@ -1488,7 +1602,7 @@ function showNode(id){
 }
 function showContainer(cid){
   clearSel();const r=svg.querySelector(`.zone[data-cid="${cid}"]`);r.classList.add('sel');
-  const z=Z.find(z=>z.id===cid);const zr=pick(z.r);const at=zr||z.lblAt;const zw=zr?zr[2]:712;
+  const z=Z.find(z=>z.id===cid);const zr=pick(z.r);const at=zr||z.lblAt;const zw=zr?zr[2]:752;
   openPop(detailHtml(cdet(cid),null),()=>{
     const q=r.getBoundingClientRect();const s=svg.getBoundingClientRect().width/1600;
     const left=svg.getBoundingClientRect().left+at[0]*s, top=svg.getBoundingClientRect().top+at[1]*s;
@@ -1515,7 +1629,7 @@ STEPS.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b
 function progTitles(){
   [...prog.children].forEach((b,i)=>{
     const skip=isSkip(i);b.classList.toggle('skip',skip);
-    const t=skip?'Not used for Simple Ontology questions':stepTitle(i);
+    const t=skip?'Not used for Deterministic Graph Traversal questions':stepTitle(i);
     b.title=(i+1)+'. '+t;b.setAttribute('aria-label','Step '+(i+1)+': '+t);
   });
 }
@@ -1533,14 +1647,14 @@ function go(i,withPop,dir){
   if(i<0||i>=STEPS.length)return;
   cur=i;elapsed=0;t0=performance.now();highlightStep(i);setCaption();renderProg(withPop||!playing?1:0);
   if(withPop)showStepPop(i);else if(pop.classList.contains('open'))closePop();
-  syncNav();
+  syncNav();writeState();
 }
 function tick(now){
   if(!playing)return;
   const frac=Math.min(1,(elapsed+now-t0)/dur);renderProg(frac);
   if(frac>=1){
     if(cur>=STEPS.length-1){pause();return;}
-    cur=landOn(cur+1,1);elapsed=0;t0=now;highlightStep(cur);setCaption();renderProg(0);syncNav();
+    cur=landOn(cur+1,1);elapsed=0;t0=now;highlightStep(cur);setCaption();renderProg(0);syncNav();writeState();
   }
   raf=requestAnimationFrame(tick);
 }
@@ -1560,13 +1674,37 @@ document.querySelectorAll('#speedSeg button').forEach(b=>b.addEventListener('cli
 cap.addEventListener('click',e=>{if(e.target.id==='capMore'){e.stopPropagation();pause();showStepPop(cur);}});
 
 /* ======================================================================
+   SHAREABLE STATE  (#q=traversal&host=eks&pattern=B&step=7; defaults are left out)
+   ====================================================================== */
+function writeState(){
+  const p=[];
+  if(qtype!=='rag')p.push('q=traversal');
+  if(host!=='amp')p.push('host=eks');
+  if(pattern!=='A')p.push('pattern=B');
+  if(cur>=0)p.push('step='+(cur+1));
+  try{history.replaceState(null,'',p.length?'#'+p.join('&'):location.pathname+location.search);}catch(e){}
+}
+function readState(){
+  const h=location.hash.slice(1);
+  if(!/(^|&)(q|host|pattern|step)=/.test(h))return;
+  const p=new URLSearchParams(h);
+  const press=(seg,attr,val)=>{const b=document.querySelector(`#${seg} button[data-${attr}="${val}"]`);if(b&&!b.disabled&&b.getAttribute('aria-pressed')!=='true')b.click();};
+  if(p.get('q')==='traversal')press('qSeg','q','ont');
+  if(p.get('host')==='eks')press('hostSeg','host','eks');
+  if(p.get('pattern')==='B')press('patSeg','pat','B');
+  const st=parseInt(p.get('step'),10);
+  if(st>=1&&st<=STEPS.length)go(st-1,false);
+  document.getElementById('diagram').scrollIntoView();
+}
+
+/* ======================================================================
    MODE SWITCHES
    ====================================================================== */
 function segWire(segId,fn){
   document.querySelectorAll('#'+segId+' button').forEach(b=>b.addEventListener('click',e=>{
     e.stopPropagation();
     document.querySelectorAll('#'+segId+' button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
-    fn(b);
+    fn(b);writeState();
   }));
 }
 segWire('patSeg',b=>{pattern=b.dataset.pat;svg.dataset.pattern=pattern;if(pop.classList.contains('open'))closePop();if(cur>=0){highlightStep(cur);}});
@@ -1575,13 +1713,13 @@ segWire('qSeg',b=>{
   const aBtn=document.querySelector('#patSeg button[data-pat="A"]');
   if(qtype==='ont'){
     if(pattern!=='B')document.querySelector('#patSeg button[data-pat="B"]').click();
-    aBtn.disabled=true;aBtn.title='Simple Ontology questions use the MCP bridge (Pattern B)';
+    aBtn.disabled=true;aBtn.title='Deterministic Graph Traversal questions use the MCP bridge (Pattern B)';
   }else{aBtn.disabled=false;aBtn.removeAttribute('title');}
   if(pop.classList.contains('open'))closePop();
   render();progTitles();
   if(cur>=0){cur=landOn(cur,1);highlightStep(cur);setCaption();renderProg(playing?0:1);syncNav();}
 });
-segWire('hostSeg',b=>{host=b.dataset.host;svg.dataset.host=host;if(pop.classList.contains('open'))closePop();render();if(cur>=0){highlightStep(cur);setCaption();}});
+segWire('hostSeg',b=>{host=b.dataset.host;svg.dataset.host=host;document.documentElement.dataset.host=host;if(pop.classList.contains('open'))closePop();render();if(cur>=0){highlightStep(cur);setCaption();}});
 
 /* ======================================================================
    INTERACTIONS
@@ -1603,11 +1741,6 @@ pop.addEventListener('click',e=>{
   const g=t.closest('[data-goto]');if(g){showNode(g.dataset.goto);return;}
   const s=t.closest('[data-step-go]');if(s&&!s.disabled){go(+s.dataset.stepGo,true,+(s.dataset.dir||1));return;}
 });
-document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',e=>{
-  e.stopPropagation();
-  const h=b.dataset.host;if(h&&h!==host)document.querySelector(`#hostSeg button[data-host="${h}"]`).click();
-  document.getElementById('diagram').scrollIntoView({behavior:'smooth'});setTimeout(()=>showContainer(b.dataset.open),500);
-}));
 document.addEventListener('click',()=>{if(pop.classList.contains('open'))closePop();});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closePop();return;}
@@ -1633,8 +1766,56 @@ $('#themeBtn').addEventListener('click',()=>{
   try{localStorage.setItem('refarch-theme',root.dataset.theme);}catch(e){}
 });
 
+/* ---------- print / export to PDF ---------- */
+function buildPrint(){
+  const strip=h=>h.replace(/ id="popTitle"/g,'');
+  const view=(qtype==='ont'?'Deterministic Graph Traversal':'Complex GraphRAG')+' · '+(host==='eks'?'Self-managed on EKS':'Arango Managed Platform')+' · Pattern '+pattern;
+  let h=`<h2>Appendix: diagram details</h2><p class="sub">Everything the architecture diagram shows in its pop-ups, for the view that was on screen: <b>${esc(view)}</b>. Change the switches and export again for another view.</p><h3 class="pd-h">Request flow</h3>`;
+  STEPS.forEach((s,i)=>{if(!isSkip(i))h+=`<div class="pd">${strip(stepHtml(i))}</div>`;});
+  h+=`<h3 class="pd-h">Components</h3>`;
+  Object.keys(N).forEach(id=>{const v=N[id];if((v[9]&&v[9]!==host)||(v[8]&&v[8]!==pattern.toLowerCase())||!D[id])return;h+=`<div class="pd">${strip(detailHtml(det(id),id))}</div>`;});
+  h+=`<h3 class="pd-h">Containers</h3>`;
+  Z.forEach(z=>{h+=`<div class="pd">${strip(detailHtml(cdet(z.id),null))}</div>`;});
+  $('#printDetails').innerHTML=h;
+}
+let themeBefore;
+addEventListener('beforeprint',()=>{pause();closePop();buildPrint();themeBefore=root.dataset.theme;root.dataset.theme='light';});
+addEventListener('afterprint',()=>{if(themeBefore===undefined)delete root.dataset.theme;else root.dataset.theme=themeBefore;$('#printDetails').innerHTML='';});
+$('#pdfBtn').addEventListener('click',e=>{e.stopPropagation();window.print();});
+
+/* ---------- ingest diagram (static) ---------- */
+(function(){
+  const g=document.getElementById('ingestSvg');
+  [[16,30,560,334,'z-account','CUSTOMER AWS ACCOUNT','account','g-account'],[606,30,978,334,'z-amp','ARANGO ON AWS · CONTEXTUAL DATA PLATFORM','ar','arango']].forEach(([x,y,w,h,cls,lbl,lc,icon])=>{
+    el('rect',{class:'zone '+cls,x,y,width:w,height:h,rx:12},g);el('use',{href:'#i-'+icon,x,y,width:30,height:30},g);
+    const t=el('text',{class:'zl '+lc,x:x+38,y:y+20},g);t.textContent=lbl;
+  });
+  [['M254,144 H334'],['M548,144 H636'],['M826,144 H870'],['M1076,144 H1118'],['M1314,144 H1356'],['M1466,204 V254',1],['M973,204 V285 H548',1],['M1216,204 V315 H548',1]].forEach(([d,dash])=>el('path',{class:'edge'+(dash?' dash':''),d,'marker-end':'url(#arr)'},g));
+  const l=el('text',{class:'elabel',x:660,y:278},g);l.textContent='chat + embedding calls';
+  [[44,84,210,120,'docs','AMAZON S3','Source bucket',['PDF · Office','text · Markdown']],
+   [334,84,214,120,'lambda','AWS LAMBDA / ECS','Loader job',['Uploads new files','over the private path']],
+   [334,254,214,90,'bedrock','AMAZON','Bedrock',['Chat + embedding models']],
+   [636,84,190,120,'arango','ARANGO','File Manager',['Scope: project,','category']],
+   [870,84,206,120,'arango','ARANGO.AI','AutoGraph',['Corpus build · clusters','RAG Strategizer']],
+   [1118,84,196,120,'arango','ARANGO.AI','Importer',['Chunks · entities','communities']],
+   [1356,84,220,120,'arango','ARANGODB','Multi-model core',['Context Graph ·','vector indexes']],
+   [1356,254,220,90,'arango','ARANGO.AI','AutoRAG',['Reads the graph']]
+  ].forEach(([x,y,w,h,icon,ov,title,subs])=>{
+    const n=el('g',{class:'node'},g);
+    el('rect',{class:'box',x,y,width:w,height:h,rx:9},n);
+    el('use',{href:'#i-'+icon,x:x+12,y:y+12,width:40,height:40,class:icon==='docs'?'usr':''},n);
+    const o=el('text',{class:'ov',x:x+62,y:y+27},n);o.textContent=ov;
+    const t=el('text',{class:'t',x:x+62,y:y+47},n);t.textContent=title;
+    subs.forEach((s,i)=>{const st=el('text',{class:'s',x:x+14,y:y+76+i*19},n);st.textContent=s;});
+  });
+  [[294,144],[592,144],[848,144],[1097,144],[1335,144],[1466,229]].forEach(([cx,cy],i)=>{
+    const b=el('g',{class:'badge'},g);el('circle',{cx,cy,r:12},b);const t=el('text',{x:cx,y:cy},b);t.textContent=i+1;
+  });
+})();
+
 render();
 syncNav();
+readState();
 })();
 </script>
 </body>
