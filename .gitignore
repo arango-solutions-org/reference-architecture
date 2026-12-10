@@ -1,3 +1,6 @@
 docs/
 _internal*
 .env*
+
+.DS_Store
+Thumbs.db
