@@ -1,0 +1,1197 @@
+<!doctype html>
+<html lang="en" data-pattern="A">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kumo + cuGraph + Arango</title>
+<meta name="description" content="Reference architecture: NVIDIA Kumo Relational and cuGraph with Arango as the graph backend. A connector maps a named ArangoDB graph to Kumo tables, adds graph context and writes predictions back to the graph.">
+<style>
+:root{
+  --bg:#f7f8f6; --surface:#ffffff; --surface-2:#f0f2ee; --ink:#18201a; --ink-2:#4a554d; --ink-3:#6b766e;
+  --line:#d9ded8; --line-2:#c4cbc3;
+  --nv:#4a7600; --nv-stroke:#76b900; --nv-soft:#f5fae8; --nv-line:#c2df85;
+  --arango:#3f7f2a; --arango-soft:#eef6ea; --arango-line:#a9cf98;
+  --cl:#5b6670; --cl-soft:#f3f4f5;
+  --accent:#3f7f2a; --hl:#e2a400; --hl-soft:#fff6d6;
+  --code-bg:#f2f4f1; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.05);
+  --pop-shadow:0 2px 6px rgba(0,0,0,.08),0 18px 48px rgba(0,0,0,.18);
+  --warn:#9a5b00; --warn-soft:#fff5e0;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111513; --surface:#181d1a; --surface-2:#1f2521; --ink:#e7ece8; --ink-2:#b2bcb5; --ink-3:#8e9992;
+    --line:#2c342f; --line-2:#3a443e;
+    --nv:#c4ea6a; --nv-stroke:#9ad62a; --nv-soft:#1e2412; --nv-line:#55691f;
+    --arango:#8fd170; --arango-soft:#1a2617; --arango-line:#3f6331;
+    --cl:#a3aeb8; --cl-soft:#1b1f22;
+    --accent:#8fd170; --hl:#ffcc33; --hl-soft:#2e2711;
+    --code-bg:#1d231f; --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.3);
+    --pop-shadow:0 2px 6px rgba(0,0,0,.5),0 18px 48px rgba(0,0,0,.55);
+    --warn:#ffc266; --warn-soft:#2b2214;
+  }
+}
+:root[data-theme="dark"]{
+    --bg:#111513; --surface:#181d1a; --surface-2:#1f2521; --ink:#e7ece8; --ink-2:#b2bcb5; --ink-3:#8e9992;
+    --line:#2c342f; --line-2:#3a443e;
+    --nv:#c4ea6a; --nv-stroke:#9ad62a; --nv-soft:#1e2412; --nv-line:#55691f;
+    --arango:#8fd170; --arango-soft:#1a2617; --arango-line:#3f6331;
+    --cl:#a3aeb8; --cl-soft:#1b1f22;
+    --accent:#8fd170; --hl:#ffcc33; --hl-soft:#2e2711;
+    --code-bg:#1d231f; --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.3);
+    --pop-shadow:0 2px 6px rgba(0,0,0,.5),0 18px 48px rgba(0,0,0,.55);
+    --warn:#ffc266; --warn-soft:#2b2214;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto;line-height:1.45;margin:0}
+pre code{background:none;padding:0}
+button{font:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.wide{max-width:1640px;margin:0 auto;padding:0 16px}
+header.top{border-bottom:1px solid var(--line);background:var(--surface)}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;font-size:13px;color:var(--ink-3)}
+.topbar nav{display:flex;gap:14px;flex-wrap:wrap}
+.topbar nav a{color:var(--ink-2);text-decoration:none}
+.topbar nav a:hover{color:var(--ink)}
+.theme-btn{border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink-2);border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}
+.hero{padding:36px 0 8px}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+h1{font-size:clamp(26px,3.4vw,38px);line-height:1.15;margin:8px 0 14px;letter-spacing:-.01em}
+h1 .nv{color:var(--nv)} h1 .ar{color:var(--arango)}
+.lede{font-size:18px;color:var(--ink);max-width:900px;margin:0 0 12px;line-height:1.5}
+.intro-list{list-style:none;padding:0;margin:0;display:grid;gap:8px;max-width:900px}
+.intro-list li{font-size:15.5px;color:var(--ink-2);padding-left:18px;position:relative}
+.intro-list li::before{content:"";position:absolute;left:2px;top:.62em;width:7px;height:7px;border-radius:2px;background:var(--arango)}
+.intro-list b{color:var(--ink)}
+.h-note{color:var(--ink-3)}
+html[data-pattern="A"] .h-b, html[data-pattern="B"] .h-a{display:none}
+.h-sm{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-3);margin:28px 0 10px;font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
+.kpi b{display:block;font-size:15px;margin-bottom:4px}
+.kpi span{font-size:13px;color:var(--ink-2)}
+section{padding:28px 0;border-top:1px solid var(--line);margin-top:20px}
+section h2{font-size:22px;margin:0 0 6px;letter-spacing:-.01em}
+section .sub{color:var(--ink-2);margin:0 0 18px;max-width:900px}
+/* diagram */
+.canvas{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}
+.tgroup{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tlabel{font-size:12px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--surface);color:var(--ink-2);padding:6px 12px;font-size:13px;cursor:pointer;border-right:1px solid var(--line-2)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.ctl{border:1px solid var(--line-2);background:var(--surface);color:var(--ink);width:36px;height:32px;border-radius:8px;cursor:pointer;display:inline-grid;place-items:center;font-size:14px}
+.ctl.play{width:auto;padding:0 14px;background:var(--ink);color:var(--surface);border-color:var(--ink);font-weight:600;font-size:13px}
+.ctl:disabled{opacity:.4;cursor:default}
+.player{padding:10px 14px 12px;border-bottom:1px solid var(--line);background:var(--surface-2);border-radius:0}
+.prog{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+.prog button{position:relative;height:22px;border:1px solid var(--line-2);background:var(--surface);border-radius:4px;cursor:pointer;padding:0;overflow:hidden;font-size:11px;color:var(--ink-3);font-weight:700}
+.prog button .fill{position:absolute;inset:0 auto 0 0;width:0;background:var(--hl);opacity:.85}
+.prog button.done .fill{width:100%;opacity:.35}
+.prog button span{position:relative}
+.prog button.cur{border-color:var(--hl);color:var(--ink)}
+.prog button.skip{opacity:.35}
+.caption{display:flex;gap:10px;align-items:baseline;margin-top:8px;font-size:14px;color:var(--ink-2);min-height:22px;flex-wrap:wrap}
+.caption b{color:var(--ink)}
+.caption .more{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-size:13px;text-decoration:underline}
+.svg-scroll{overflow-x:auto}
+svg.arch{width:100%;min-width:980px;height:auto;display:block}
+svg .zone{stroke-width:1.5;cursor:pointer;transition:stroke-width .15s}
+svg .zone:hover{stroke-width:3}
+svg .zone.sel{stroke-width:3.5}
+svg .z-cl{fill:var(--cl-soft);stroke:var(--cl);stroke-dasharray:6 4}
+svg .z-amp{fill:var(--arango-soft);stroke:var(--arango)}
+svg .z-dep{fill:var(--surface);stroke:var(--arango-line);stroke-dasharray:5 4}
+svg .z-svc{fill:var(--surface);stroke:var(--cl);stroke-dasharray:5 4}
+/* NVIDIA zones: lime stroke, heavier line and dotted inner border, so they don't rely on hue alone against Arango green */
+svg .z-nv{fill:var(--nv-soft);stroke:var(--nv-stroke);stroke-width:2.5}
+svg .z-nv:hover{stroke-width:3.5}
+svg .zl{font-size:13px;font-weight:700;letter-spacing:.04em;pointer-events:none}
+svg .zl.ar{fill:var(--arango)} svg .zl.nv{fill:var(--nv)} svg .zl.mut{fill:var(--cl)}
+svg .node{cursor:pointer}
+svg .node .box{fill:var(--surface);stroke:var(--line-2);stroke-width:1.3;transition:stroke .15s, fill .15s}
+svg .node:hover .box, svg .node:focus .box{stroke:var(--ink);stroke-width:2}
+svg .node:focus{outline:none}
+svg.arch *:focus:not(:focus-visible){outline:none}
+svg .node.sel .box{stroke:var(--ink);stroke-width:2.6}
+svg .node.hl .box{fill:var(--hl-soft);stroke:var(--hl);stroke-width:2.6}
+svg .node text{pointer-events:none}
+svg .node .ov{font-size:11.5px;font-weight:700;letter-spacing:.06em;fill:var(--ink-3)}
+svg .node .t{font-size:16.5px;font-weight:650;fill:var(--ink)}
+svg .node .s{font-size:13.5px;fill:var(--ink-2)}
+svg .node use.usr{color:var(--ink)}
+svg .node.optional .box{stroke-dasharray:7 5}
+svg .node.optional:hover .box, svg .node.optional:focus .box, svg .node.optional.sel .box{stroke-dasharray:none}
+svg .edge{fill:none;stroke:var(--ink-3);stroke-width:1.8;transition:stroke .15s, opacity .2s;pointer-events:none}
+svg .edge.dash{stroke-dasharray:6 5}
+svg .edge.hl{stroke:var(--hl);stroke-width:3.4}
+svg .edge-hit{fill:none;stroke:transparent;stroke-width:16;cursor:pointer;pointer-events:stroke}
+svg .edge-hit:hover{stroke:rgba(128,128,128,.15)}
+svg .badge{cursor:pointer}
+svg .badge circle{fill:var(--ink);stroke:var(--surface);stroke-width:2;transition:fill .15s}
+svg .badge text{fill:var(--surface);font-size:12.5px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+svg .badge:hover circle{fill:var(--accent)}
+svg .badge.hl circle{fill:var(--hl)}
+svg .badge.hl text{fill:#1a1a1a}
+svg .elabel{font-size:13px;fill:var(--ink-2);paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.diagram-foot{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;padding:10px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--ink-3)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.legend i{display:inline-block;width:26px;height:0;border-top:2px solid var(--ink-3);vertical-align:middle;margin-right:6px}
+.legend i.d{border-top-style:dashed}
+.legend u{display:inline-block;width:22px;height:14px;border:1.5px dashed var(--ink-3);border-radius:4px;vertical-align:middle;margin-right:6px}
+.legend .b{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:10px;font-weight:700;margin-right:6px}
+/* popover */
+.pop{position:fixed;z-index:50;width:460px;max-width:calc(100vw - 24px);max-height:min(76vh,720px);overflow:auto;background:var(--surface);border:1px solid var(--line-2);border-radius:12px;box-shadow:var(--pop-shadow);padding:18px 18px 16px;display:none}
+.pop.open{display:block}
+.pop:focus{outline:none}
+:is(.pop,.pd) .x{position:sticky;top:0;float:right;margin:-6px -6px 0 8px;width:30px;height:30px;border-radius:8px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);cursor:pointer;font-size:16px;line-height:1}
+:is(.pop,.pd) .x:hover{color:var(--ink);border-color:var(--ink-3)}
+:is(.pop,.pd) .head{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+:is(.pop,.pd) .head svg{width:40px;height:40px;flex:none;border-radius:6px}
+:is(.pop,.pd) .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:4px;margin-bottom:4px}
+.tag.nv{background:var(--nv-soft);color:var(--nv);border:1px solid var(--nv-line)}
+.tag.ar{background:var(--arango-soft);color:var(--arango);border:1px solid var(--arango-line)}
+.tag.cl{background:var(--cl-soft);color:var(--cl);border:1px solid var(--line-2)}
+.tag.mut{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--line-2)}
+.tag.step{background:var(--hl-soft);color:var(--ink);border:1px solid var(--hl)}
+:is(.pop,.pd) h3{margin:0;font-size:18px;line-height:1.25}
+:is(.pop,.pd) p{margin:0 0 10px;color:var(--ink-2);font-size:14px}
+:is(.pop,.pd) h4{margin:14px 0 6px;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-3)}
+:is(.pop,.pd) ul{margin:0;padding-left:18px;font-size:14px;color:var(--ink-2)}
+:is(.pop,.pd) li{margin:4px 0}
+:is(.pop,.pd) .links a{display:block;font-size:13.5px;margin:3px 0}
+:is(.pop,.pd) .chiplinks{display:flex;flex-wrap:wrap;gap:6px}
+:is(.pop,.pd) .chiplinks button{border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer}
+:is(.pop,.pd) .chiplinks button:hover{border-color:var(--ink-3)}
+:is(.pop,.pd) .cogq{margin:12px 0 4px;padding:8px 12px;border-left:3px solid var(--hl, #e0a800);background:var(--surface-2);border-radius:0 6px 6px 0;font-size:13px;font-style:italic;color:var(--ink-2)}
+:is(.pop,.pd) .foot{font-size:12.5px;color:var(--ink-3);border-top:1px dashed var(--line-2);padding-top:8px;margin-top:12px}
+:is(.pop,.pd) .nav{display:flex;justify-content:space-between;gap:8px;margin-top:14px}
+:is(.pop,.pd) .nav button{border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer}
+:is(.pop,.pd) .nav button:disabled{opacity:.4;cursor:default}
+.snip{margin:8px 0 4px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.snip .bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:var(--surface-2);border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-2);font-weight:600}
+.snip .copy{border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:6px;padding:2px 10px;font-size:12px;cursor:pointer}
+.snip pre{border:0;border-radius:0;max-height:340px}
+.snip .note{font-size:12.5px;color:var(--ink-3);padding:6px 10px;border-top:1px solid var(--line)}
+.opt{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
+.mtbl{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}
+.mtbl th,.mtbl td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;color:var(--ink-2)}
+.mtbl th{background:var(--surface-2);color:var(--ink);font-weight:650}
+.mtbl td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.opt b{display:block;color:var(--ink);font-size:14px;margin-bottom:2px}
+.opt span{font-size:13.5px;color:var(--ink-2)}
+@media (max-width:720px){
+  .pop{left:0 !important;right:0;top:auto !important;bottom:0;width:100%;max-width:100%;max-height:72vh;border-radius:14px 14px 0 0}
+}
+/* cards & tables */
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card h3{margin:0 0 6px;font-size:16px}
+.card p{margin:0 0 8px;color:var(--ink-2);font-size:14px}
+.card ul{margin:6px 0 0;padding-left:18px;color:var(--ink-2);font-size:14px}
+.card li{margin:3px 0}
+.card.rec{border-color:var(--arango-line);box-shadow:0 0 0 1px var(--arango-line) inset}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--arango-soft);color:var(--arango);border:1px solid var(--arango-line);margin-left:6px;vertical-align:2px}
+.pill.mut{background:var(--surface-2);color:var(--ink-3);border-color:var(--line-2)}
+.tbl{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+.tbl th,.tbl td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl th{background:var(--surface-2);font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td{color:var(--ink-2)}
+.tbl td:first-child{color:var(--ink);font-weight:600}
+.tbl-wrap{overflow-x:auto}
+/* why */
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.col{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.col .ch{display:flex;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-weight:700}
+.col .ch svg{width:28px;height:28px;border-radius:5px}
+.col.nv .ch{background:var(--nv-soft);color:var(--nv)}
+.col.ar .ch{background:var(--arango-soft);color:var(--arango)}
+.col dl{margin:0;padding:6px 16px 12px}
+.col dt{font-weight:650;font-size:14.5px;margin-top:10px;color:var(--ink)}
+.col dd{margin:2px 0 0;font-size:14px;color:var(--ink-2)}
+.span2{grid-column:1 / -1;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.span2 h3{margin:0 0 8px;font-size:16px}
+.span2 .two{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}
+.span2 ul{margin:0;padding-left:18px;font-size:14px;color:var(--ink-2)}
+.span2 li{margin:3px 0}
+.span2 .lbl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;margin-bottom:4px}
+.note-box{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:14.5px;color:var(--ink-2)}
+.note-box b{color:var(--ink)}
+.linkbtn{border:0;background:none;color:var(--accent);text-decoration:underline;cursor:pointer;padding:0;font-size:inherit}
+.oq{counter-reset:q;list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.oq li{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px 12px 44px;position:relative;font-size:14px;color:var(--ink-2)}
+.oq li::before{counter-increment:q;content:counter(q);position:absolute;left:14px;top:12px;width:20px;height:20px;border-radius:50%;background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);font-size:11px;font-weight:700;display:grid;place-items:center}
+.oq li b{color:var(--ink)}
+.oq li .asm{display:block;margin-top:6px;color:var(--ink)}
+.oq.ans li::before{background:var(--arango-soft);color:var(--arango);border-color:var(--arango)}
+.oq.notes li::before{background:var(--surface-2);color:var(--ink-3);border-color:var(--line-2)}
+#open h3{margin:28px 0 10px;font-size:16px}
+.src{columns:2;column-gap:28px;font-size:13.5px;padding-left:18px}
+.src li{margin:4px 0;break-inside:avoid}
+/* print / export to PDF: the diagrams get landscape pages, the pop-up content is expanded into an appendix */
+.print-only{display:none}
+.pd{border-top:1px solid var(--line);padding:14px 0 10px}
+.pd-h{font-size:17px;margin:26px 0 8px}
+@page{size:letter portrait;margin:14mm 12mm}
+@page wide{size:letter landscape;margin:9mm}
+@media print{
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{background:#fff}
+  header.top nav,.theme-btn,.toolbar,.player,.pop,#diagram .sub,.h-note{display:none !important}
+  .print-only{display:block}
+  .wrap,.wide{max-width:none;padding:0}
+  .hero{padding-top:8px}
+  #diagram{page:wide;break-before:page;break-after:page;margin:0 !important;padding:0;border:0}
+  #diagram>div:first-child{max-width:none !important}
+  .canvas{box-shadow:none}
+  .svg-scroll{overflow:visible}
+  svg.arch{min-width:0}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .kpi,.card,.opt,.oq li,tr,.pd .head{break-inside:avoid}
+  h2,h3,h4,.pd-h{break-after:avoid}
+  .tbl-wrap{overflow:visible}
+  .diagram-foot{font-size:10.5px;padding:6px 14px}
+  .tbl{font-size:11.5px}
+  .tbl th,.tbl td{padding:6px 8px}
+  .snip pre{max-height:none;overflow:visible;white-space:pre-wrap;word-break:break-word}
+  code,pre{font-size:10px}
+  .pd .x,.pd .copy,.pd .nav,.pd .chiplinks,.pd h4:has(+ .chiplinks){display:none}
+  .pd .links a{display:inline;margin-right:14px}
+  a{color:inherit}
+}
+footer{padding:28px 0 40px;color:var(--ink-3);font-size:13px;border-top:1px solid var(--line);margin-top:20px}
+@media (max-width:1060px){
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .grid3,.grid2{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  .kpis,.cmp,.span2 .two{grid-template-columns:1fr}
+  .src{columns:1}
+  .topbar nav{display:none}
+  .prog button span{display:none}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-arango" viewBox="0 0 64 64"><rect width="64" height="64" fill="#3F7F2A"/><g stroke="#fff" stroke-width="3" fill="none"><line x1="19" y1="22" x2="44" y2="18"/><line x1="19" y1="22" x2="29" y2="44"/><line x1="44" y1="18" x2="29" y2="44"/><line x1="29" y1="44" x2="48" y2="47"/></g><g fill="#fff"><circle cx="19" cy="22" r="6"/><circle cx="44" cy="18" r="6"/><circle cx="29" cy="44" r="6"/><circle cx="48" cy="47" r="5"/></g></symbol>
+<symbol id="i-nv" viewBox="0 0 64 64"><rect width="64" height="64" fill="#76B900"/><g fill="none" stroke="#fff" stroke-width="3"><rect x="20" y="20" width="24" height="24" rx="2"/><path d="M26 20v-7M32 20v-7M38 20v-7M26 51v-7M32 51v-7M38 51v-7M20 26h-7M20 32h-7M20 38h-7M51 26h-7M51 32h-7M51 38h-7"/></g><rect x="27" y="27" width="10" height="10" fill="#fff"/></symbol>
+<symbol id="i-kumo" viewBox="0 0 64 64"><rect width="64" height="64" fill="#76B900"/><g fill="none" stroke="#fff" stroke-width="3"><rect x="12" y="14" width="26" height="30" rx="2"/><path d="M12 24h26M12 34h26M25 14v30"/><path d="M42 29h10m-4-5 5 5-5 5"/></g><circle cx="50" cy="47" r="4" fill="#fff"/></symbol>
+<symbol id="i-cugraph" viewBox="0 0 64 64"><rect width="64" height="64" fill="#76B900"/><g stroke="#fff" stroke-width="3" fill="none"><path d="M16 46 32 18 48 46H16M32 18v16M16 46l16-12 16 12"/></g><g fill="#fff"><circle cx="32" cy="18" r="6"/><circle cx="16" cy="46" r="6"/><circle cx="48" cy="46" r="6"/><circle cx="32" cy="34" r="4"/></g></symbol>
+<symbol id="i-container" viewBox="0 0 64 64"><rect width="64" height="64" fill="#4F5B66"/><g fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"><path d="M32 12 51 22v20L32 52 13 42V22z"/><path d="M13 22l19 10 19-10M32 32v20"/></g></symbol>
+<symbol id="i-cpu" viewBox="0 0 64 64"><rect width="64" height="64" fill="#6B7280"/><g fill="none" stroke="#fff" stroke-width="3"><rect x="20" y="20" width="24" height="24" rx="2"/><path d="M26 20v-7M38 20v-7M26 51v-7M38 51v-7M20 26h-7M20 38h-7M51 26h-7M51 38h-7"/></g><g stroke="#fff" stroke-width="2.5" fill="none"><circle cx="27" cy="36" r="3"/><circle cx="37" cy="28" r="3"/><path d="M29 34l6-4"/></g></symbol>
+<symbol id="i-users" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="24" cy="22" r="8"/><path d="M9 50c0-9 7-15 15-15s15 6 15 15"/><circle cx="44" cy="20" r="6"/><path d="M40 32c2-1 3-1 4-1 7 0 12 5 12 13"/></g></symbol>
+<symbol id="i-docs" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M22 8h20l10 10v30H22z"/><path d="M42 8v10h10"/><path d="M22 16h-8v40h30v-8"/><path d="M29 28h16M29 36h16"/></g></symbol>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
+</defs></svg>
+
+<header class="top">
+  <div class="wrap topbar">
+    <span>Arango Reference Architecture · V1 draft</span>
+    <nav>
+      <a href="#diagram">Architecture</a><a href="#mapping">Mapping</a><a href="#patterns">Patterns</a><a href="#results">Results</a><a href="#why">Why</a>
+      <a href="#security">Security</a><a href="#open">Open questions</a><a href="#sources">Sources</a>
+    </nav>
+    <button class="theme-btn" id="pdfBtn" type="button" title="Opens the print dialog with a page layout: choose Save as PDF">Export PDF</button>
+    <button class="theme-btn" id="themeBtn" type="button">Theme</button>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div class="eyebrow">Reference architecture</div>
+    <h1>Predictions on connected data with <span class="nv">NVIDIA Kumo Relational</span> and <span class="nv">cuGraph</span> on <span class="ar">Arango</span></h1>
+    <p class="lede">ArangoDB holds the connected data as a named graph. A small connector turns that graph into the tables Kumo Relational reads, adds graph context Kumo can't derive on its own, and writes the predictions back onto the same documents, where AQL, GraphRAG and applications query them.</p>
+    <ul class="intro-list">
+      <li><b>Who it's for:</b> data and ML teams whose entities and relationships live in Arango and who want predictions on them, such as a class, a risk or churn, without building a feature pipeline.</li>
+      <li><b>What it delivers:</b> Kumo Relational predictions over any named graph, plus graph features, stored as attributes on the source vertices.</li>
+      <li><b>How it works:</b> three lanes into one graph. The Kumo connector (<code>schema_from_graph</code> → PQL query → <code>write_back</code>), a graph-algorithm lane (PageRank) and an AQL lane (neighbour-label counts).</li>
+      <li><b>Where it runs:</b> <span class="h-a">in-process on the Arango Platform as a BYOC service: one CPU container next to the database, with no network access at run time.</span><span class="h-b">on NVIDIA GPU nodes: Kumo as a NIM, PageRank on nx-cugraph, with the same connector code.</span> <span class="h-note">This page is showing Pattern <span class="h-a">A</span><span class="h-b">B</span>; the <a href="#diagram">Pattern switch</a> changes it.</span></li>
+    </ul>
+    <p class="h-note" style="margin:10px 0 0;font-size:14px;max-width:900px"><b>Positioning: complementary.</b> Kumo predicts and cuGraph computes. Arango holds the connected data, serves it to both, and stores what they produce in the graph.</p>
+
+    <div class="h-sm">What you get</div>
+    <div class="kpis">
+      <div class="kpi"><b>0.37 → 0.91 accuracy</b><span>OFAC sanctions program, 10 classes: Kumo alone, then Kumo with Arango neighbour counts. That beats both neighbour-vote baselines (0.76–0.83).</span></div>
+      <div class="kpi"><b>The bridge loses nothing</b><span>F1 driver churn: Kumo via Arango 0.886 AUC against 0.888 on the tables directly, with predictions at Pearson ≥ 0.996.</span></div>
+      <div class="kpi"><b>~7× faster PageRank on a GPU</b><span>80k-vertex graph: 2.45 s in NetworkX, 0.36 s in nx-cugraph on an NVIDIA L4.</span></div>
+      <div class="kpi"><b>Nothing to configure on BYOC</b><span>One container next to the database. No environment variables, no GPU, no egress. Weights and demo data are baked into the image.</span></div>
+    </div>
+  </div>
+
+  <!-- DIAGRAM -->
+  <section id="diagram" class="wide" style="border-top:0;margin-top:36px">
+    <div style="max-width:1208px;margin:0 auto">
+      <h2>Architecture</h2>
+      <p class="sub">Switch <b>Pattern</b> between the connector running in-process on the Arango Platform (A) and on NVIDIA GPU nodes with a Kumo NIM and nx-cugraph (B). Click any component, container, numbered step or connecting line for details and snippets. Use the player to walk through a run at your own pace. The walkthrough is the OFAC demo: load 19.6k sanctioned parties and 9.3k relationships, hide the sanctions programs of 1,000 connected parties, add graph context, predict the hidden programs with Kumo and score them.</p>
+    </div>
+    <div class="canvas">
+      <div class="toolbar">
+        <div class="tgroup">
+          <span class="tlabel">Pattern</span>
+          <div class="seg" role="group" aria-label="Integration pattern" id="patSeg">
+            <button type="button" data-pat="A" aria-pressed="true">A · In-process on the Arango Platform</button>
+            <button type="button" data-pat="B" aria-pressed="false">B · Kumo NIM + cuGraph on GPU nodes</button>
+          </div>
+        </div>
+        <div class="tgroup">
+          <span class="tlabel">Run</span>
+          <button class="ctl" id="prevBtn" type="button" aria-label="Previous step">⏮</button>
+          <button class="ctl play" id="playBtn" type="button">▶ Play</button>
+          <button class="ctl" id="nextBtn" type="button" aria-label="Next step">⏭</button>
+          <div class="seg" role="group" aria-label="Playback speed" id="speedSeg">
+            <button type="button" data-ms="10000" aria-pressed="false">Slow</button>
+            <button type="button" data-ms="6500" aria-pressed="true">Normal</button>
+            <button type="button" data-ms="3500" aria-pressed="false">Fast</button>
+          </div>
+        </div>
+      </div>
+      <div class="player">
+        <div class="prog" id="prog" aria-label="Steps"></div>
+        <div class="caption" id="caption"><span>Press <b>Play</b> or click a step number to walk through the run. Use the ← / → keys to step.</span></div>
+      </div>
+      <div class="svg-scroll">
+        <svg class="arch" id="arch" viewBox="0 0 1600 800" data-pattern="A" role="img" aria-label="Architecture diagram: a caller, the Arango Platform with the connector service and ArangoDB, NVIDIA Kumo Relational and cuGraph, and the applications that read the results">
+          <g id="zones"></g>
+          <g id="edges"></g>
+          <g id="labels"></g>
+          <g id="nodes"></g>
+          <g id="badges"></g>
+        </svg>
+      </div>
+      <div class="diagram-foot">
+        <div class="legend"><span><i></i>data or request path</span><span><i class="d"></i>token, build or install path</span><span><span class="b">3</span>step: click for details</span></div>
+        <div>Lime zones and NVIDIA-labelled boxes are NVIDIA software; green zones are Arango. The connector code is the same in both patterns.</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+  <!-- MAPPING -->
+  <section id="mapping">
+    <h2>How a graph becomes Kumo tables</h2>
+    <p class="sub"><code>schema_from_graph(db, "&lt;graph&gt;")</code> reads every collection of a named graph and returns a Kumo Relational schema. The mapping is plain pandas with no database calls, so it is unit-tested on its own. Any named graph works; nothing is configured per graph.</p>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>In Arango</th><th>In Kumo Relational</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Vertex collection</td><td>Table keyed on <code>_key</code></td><td>Every vertex is an entity Kumo can predict for, for example <code>PREDICT parties.program FOR EACH parties._key</code></td></tr>
+        <tr><td>Edge collection, many-to-one, no attributes</td><td>Foreign-key column on the source table</td><td>When each source has at most one edge and the edges carry nothing else, it is a foreign key, which is the shape Kumo expects from relational data</td></tr>
+        <tr><td>Any other edge collection</td><td>Link table: <code>src</code>, <code>dst</code> and the edge attributes. A collection that joins several pairs of vertex collections is split by pair</td><td>Many-to-many and attributed relationships keep their data</td></tr>
+        <tr><td>ISO-8601 date strings</td><td>Timestamps</td><td>Arango stores dates as strings; without this, Kumo reads them as text and ignores them. The F1 fidelity check found this bug, which is now fixed and tested</td></tr>
+        <tr><td><code>kumo_*</code> attributes</td><td>Left out</td><td><code>write_back</code> writes predictions under this prefix, so earlier predictions never become features for the next one</td></tr>
+        <tr><td><code>graph_*</code> and <code>nbr_*</code> attributes</td><td>Ordinary feature columns</td><td>This is how the cuGraph lane (<code>graph_pagerank</code>) and the AQL lane (<code>nbr_&lt;label&gt;</code>) reach Kumo</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="sub" style="margin-top:14px">Results go the other way through <code>write_back</code>, which merges each Kumo output column onto the source documents as <code>kumo_&lt;column&gt;</code>: <code>kumo_prediction</code> and one <code>kumo_probability_*</code> per class.</p>
+  </section>
+
+  <!-- PATTERNS -->
+  <section id="patterns">
+    <h2>Integration patterns</h2>
+    <p class="sub">Both patterns run the same connector code against the same graph. They differ in where the code runs and where Kumo and PageRank compute.</p>
+    <div class="grid2">
+      <div class="card rec">
+        <h3>A · In-process on the Arango Platform <span class="pill">Runs today</span></h3>
+        <p>One <b>BYOC container</b> next to the database. Kumo Relational runs <b>in-process on CPU</b> (<code>SDMClient.in_process()</code>), and PageRank runs in NetworkX. Every request acts as the signed-in user.</p>
+        <ul>
+          <li>Nothing to configure: endpoint, CA and sidecar are injected by the platform</li>
+          <li>Air-gapped at run time: CPU torch, the Kumo weights (<code>nvidia/Kumo-Relational</code> v1.0.1) and the OFAC list are baked in, with <code>HF_HUB_OFFLINE=1</code></li>
+          <li>No password in the pod; requests without a token get a 401</li>
+          <li>Measured on the image with no network: 0.375 → 0.911 on OFAC</li>
+          <li>Trade-off: CPU only. Kumo needs about 2–2.5 GB of RAM</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>B · Kumo NIM + cuGraph on GPU nodes <span class="pill mut">For GPU scale</span></h3>
+        <p>The same connector runs on an <b>NVIDIA GPU host</b>. Kumo is called as a <b>NIM</b> (<code>--nim http://host:8000</code>), and PageRank runs through nx-arangodb on <b>nx-cugraph</b>.</p>
+        <ul>
+          <li>Install <code>nx-cugraph-cu12</code> from <code>pypi.nvidia.com</code>; the code doesn't change</li>
+          <li>PageRank on an 80k-vertex graph: 2.45 s → 0.36 s (~7×) on an L4</li>
+          <li>Connects straight to the database; nx-arangodb 1.3.1 needs a username and password, not a token</li>
+          <li>Not yet run against a NIM (needs an NGC API key). The GPU numbers on this page come from Kumo in-process on CUDA</li>
+          <li>Trade-off: you run the GPU host, and Kumo on CUDA gives different predictions from CPU (see open questions)</li>
+        </ul>
+      </div>
+    </div>
+    <div class="tbl-wrap" style="margin-top:16px">
+    <table class="tbl">
+      <thead><tr><th>Capability</th><th>A · In-process on the platform</th><th>B · NIM + cuGraph on GPU nodes</th></tr></thead>
+      <tbody>
+        <tr><td>Where the connector runs</td><td>BYOC container on the Arango Platform, port 8000, UID 1001</td><td>Python job on a GPU host (<code>scripts/demo_*.py</code> or your own code)</td></tr>
+        <tr><td>Kumo Relational</td><td>In-process on CPU, weights baked into the image</td><td>Kumo Relational NIM over HTTP, or in-process on CUDA</td></tr>
+        <tr><td>PageRank</td><td>NetworkX on CPU, graph read over AQL</td><td>nx-arangodb → nx-cugraph on the GPU</td></tr>
+        <tr><td>Neighbour counts</td><td>One AQL pass in the database</td><td>Same</td></tr>
+        <tr><td>Identity to Arango</td><td>The signed-in user's JWT, forwarded by the gateway; sidecar tokens for background work</td><td>Username and password (what nx-arangodb 1.3.1 reads)</td></tr>
+        <tr><td>Network at run time</td><td>None beyond the database</td><td>The database, and the NIM endpoint</td></tr>
+        <tr><td>Interface</td><td>HTTP API, Swagger at <code>/docs</code>, demo page at <code>/</code></td><td>Python API and scripts</td></tr>
+        <tr><td>Status</td><td>Image built and smoke-tested by CI with no internet access</td><td>GPU run measured with Kumo in-process on CUDA; NIM path not yet run</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h3 id="deploy" style="margin:36px 0 6px">Pattern A on the Arango Platform (BYOC)</h3>
+    <p class="sub">The platform supplies routing, identity and the database endpoint, so the container needs no configuration.</p>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>Concern</th><th>How the service handles it</th></tr></thead>
+      <tbody>
+        <tr><td>Container</td><td>Listens on <code>0.0.0.0:8000</code> as UID 1001. Health check on <code>/health</code></td></tr>
+        <tr><td>Routing</td><td>The platform gateway serves the service at <code>/_service/uds/_global/&lt;name&gt;/</code> and strips that prefix. The UI and Swagger use relative URLs so they work under the mount</td></tr>
+        <tr><td>Request identity</td><td>The gateway authenticates the user and forwards their JWT in <code>Authorization</code>. The service uses it as is, so it reads and writes only what that user may</td></tr>
+        <tr><td>Background identity</td><td>Work that outlives a request asks the injected integration sidecar to mint a token for the same user, renewed before it expires</td></tr>
+        <tr><td>Database</td><td>Connects to the injected <code>ARANGO_DEPLOYMENT_ENDPOINT</code> and trusts the injected CA. The <code>X-Arango-Database</code> header picks the database (<code>_system</code> by default)</td></tr>
+        <tr><td>Network</td><td>No egress needed. Hugging Face runs offline</td></tr>
+        <tr><td>Resources</td><td>Kumo uses about 2–2.5 GB of RAM once loaded. The chart requests 512Mi and sets no limit, so a namespace limit below about 3 GB kills the pod</td></tr>
+        <tr><td>GPU</td><td>BYOC gives a container no GPU. For GPU, point the connector at a Kumo NIM, or use GPU nodes (Pattern B)</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="tbl-wrap" style="margin-top:14px">
+    <table class="tbl">
+      <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET /api/whoami</code></td><td>Who the service acts as, and how it authenticated</td></tr>
+        <tr><td><code>GET /api/graphs</code></td><td>Named graphs in the database</td></tr>
+        <tr><td><code>POST /api/graph-features</code></td><td>Run PageRank and store <code>graph_pagerank</code> on every vertex</td></tr>
+        <tr><td><code>POST /api/neighbour-counts</code></td><td>Store <code>nbr_&lt;label&gt;</code> counts of known labels among each vertex's 1-hop neighbours</td></tr>
+        <tr><td><code>POST /api/predict</code></td><td>Build the schema from a named graph, run a PQL query on Kumo Relational, optionally write <code>kumo_*</code> back</td></tr>
+        <tr><td><code>POST /api/demo/ofac/load</code></td><td>Load the OFAC graph with 1,000 connected parties' programs hidden in <code>ofac_holdout</code>, outside the graph. <code>{"split": "time"}</code> hides the newest designations instead</td></tr>
+        <tr><td><code>GET /api/demo/ofac/score</code></td><td>Accuracy of the written predictions against the hidden programs</td></tr>
+        <tr><td><code>GET /</code>, <code>GET /docs</code></td><td>Demo page and Swagger UI</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="results">
+    <h2>Measured results</h2>
+    <p class="sub">December 2026. Unless noted, Kumo Relational ran in-process on an Apple-silicon CPU. Kumo on a Linux CPU (AWS) reproduced that accuracy exactly.</p>
+    <h3 style="margin:18px 0 8px;font-size:16px">OFAC sanctions-program inference</h3>
+    <p class="sub">19.6k parties and 9.3k relationships from the OFAC SDN list. The programs of 1,000 connected parties are hidden and then predicted; 10 classes, the Kumo Relational cap. Ranges are over 3 seeds. The demo asserts that no held-out program is visible in Arango before it predicts.</p>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>Method</th><th>Accuracy</th></tr></thead>
+      <tbody>
+        <tr><td>Majority class</td><td>0.21</td></tr>
+        <tr><td>Baseline: majority program among known 1-hop neighbours</td><td>0.76–0.79</td></tr>
+        <tr><td>Baseline: the same vote, falling back to 2 hops</td><td>0.81–0.83</td></tr>
+        <tr><td>Kumo via Arango, alone</td><td>0.37–0.38</td></tr>
+        <tr><td>Kumo + Arango neighbour counts<sup>*</sup></td><td><b>0.905–0.910</b></td></tr>
+        <tr><td>Platform image, no network: Kumo, then + neighbour counts</td><td>0.375 → <b>0.911</b></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="sub" style="margin-top:8px;font-size:13.5px">* That local run also had PageRank features. PageRank on its own lifted Kumo to an unstable 0.46–0.50 across servers and runs, although the PageRank values were identical, so it isn't headlined. The platform run used neighbour counts only. On its own, Kumo did not use the known neighbours' programs; once Arango supplied that context as features, it beat both vote baselines.</p>
+
+    <h3 style="margin:22px 0 8px;font-size:16px">Harder split: predict new designations from older context</h3>
+    <p class="sub">Hold out the most recently designated connected parties and blank every program designated on or after the earliest of them, so whole new networks are predicted from older context. One deterministic run per size. Kumo with the Arango context still beats both vote baselines at every size, by 0.05–0.13, but the absolute numbers are low. Quote this for genuinely new entities; the random split is the optimistic upper bound.</p>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>Held out (designated since)</th><th>With a labelled neighbour</th><th>1-hop vote</th><th>1-then-2-hop vote</th><th>Kumo</th><th>Kumo + PageRank + neighbour counts</th></tr></thead>
+      <tbody>
+        <tr><td>540 (2026-07-23)</td><td>36%</td><td>0.17</td><td>0.29</td><td>0.28</td><td><b>0.42</b></td></tr>
+        <tr><td>1,007 (2026-04-21)</td><td>31%</td><td>0.15</td><td>0.28</td><td>0.27</td><td><b>0.36</b></td></tr>
+        <tr><td>2,002 (2025-07-31)</td><td>26%</td><td>0.11</td><td>0.19</td><td>0.19</td><td><b>0.24</b></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h3 style="margin:22px 0 8px;font-size:16px">F1 driver churn (RelBench rel-f1)</h3>
+    <p class="sub">Will a driver active in the last 3 years have no race result in the next 90 days? Ten yearly cutoffs from 2004 to 2013, 380 driver-cutoffs. Only rows before each cutoff are loaded into Arango, so the run is leakage-free by construction.</p>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>Method</th><th>AUC (mean ± sd)</th></tr></thead>
+      <tbody>
+        <tr><td>Heuristic: days since last race</td><td>0.852 ± 0.075</td></tr>
+        <tr><td>Kumo on the tables directly</td><td>0.888 ± 0.079</td></tr>
+        <tr><td>Kumo via Arango</td><td><b>0.886 ± 0.077</b></td></tr>
+        <tr><td>Kumo via Arango + PageRank</td><td>0.884 ± 0.080</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="sub" style="margin-top:8px;font-size:13.5px">Predictions via Arango correlate with direct-table predictions at Pearson ≥ 0.996 at every cutoff: the bridge loses nothing. Kumo via Arango beats the heuristic at 9 of the 10 cutoffs. PageRank adds nothing here, where recency dominates.</p>
+
+    <h3 style="margin:22px 0 8px;font-size:16px">GPU run (AWS g6.xlarge, NVIDIA L4)</h3>
+    <p class="sub">Same code with <code>nx-cugraph-cu12</code> installed; Kumo in-process on CUDA, PageRank through nx-cugraph. The OFAC list was downloaded again for this run, so the OFAC rows compare against a CPU rerun on the same file.</p>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>Measure</th><th>CPU</th><th>CUDA + nx-cugraph</th></tr></thead>
+      <tbody>
+        <tr><td>PageRank, F1 graph (80k vertices)</td><td>2.45 s (NetworkX)</td><td><b>0.36 s</b> (nx-cugraph), about 7× faster</td></tr>
+        <tr><td>OFAC random split: Kumo alone</td><td>0.379</td><td>0.283</td></tr>
+        <tr><td>OFAC random split: Kumo + neighbour counts</td><td>0.902</td><td>0.895</td></tr>
+        <tr><td>OFAC labels that match between CPU and CUDA</td><td colspan="2">12%: Kumo on CUDA gives different predictions (see open questions)</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="sub" style="margin-top:8px;font-size:13.5px">End-to-end <code>graph_features</code> took the same time on both, because writing the scores back to Arango dominates at this size. The Arango context matters most on CUDA: it closes most of the CPU–CUDA gap.</p>
+  </section>
+
+  <!-- WHY -->
+  <section id="why">
+    <h2>Why Kumo + cuGraph + Arango</h2>
+    <p class="sub">What each side contributes. NVIDIA provides the prediction model and GPU graph compute. Arango provides the connected data, the context in it, and the place results live.</p>
+    <div class="cmp">
+      <div class="col nv">
+        <div class="ch"><svg viewBox="0 0 64 64"><use href="#i-kumo"/></svg>NVIDIA Kumo Relational + cuGraph</div>
+        <dl>
+          <dt>A pretrained relational model</dt>
+          <dd>Kumo Relational is a pretrained foundation model for classification and regression across related tables, using in-context learning: no model to train per task.</dd>
+          <dt>Predictions as a query</dt>
+          <dd>The target is one line of PQL, for example <code>PREDICT parties.program FOR EACH parties._key</code>, over the schema the connector builds.</dd>
+          <dt>Runs where you need it</dt>
+          <dd>In-process from open weights (<code>nvidia/Kumo-Relational</code> v1.0.1) on CPU or CUDA, or as a NIM on GPU nodes.</dd>
+          <dt>GPU graph algorithms with the NetworkX API</dt>
+          <dd>nx-cugraph runs NetworkX calls on the GPU with no code change: PageRank about 7× faster on an 80k-vertex graph.</dd>
+        </dl>
+      </div>
+      <div class="col ar">
+        <div class="ch"><svg viewBox="0 0 64 64"><use href="#i-arango"/></svg>Arango</div>
+        <dl>
+          <dt>The schema comes from the graph</dt>
+          <dd>A named graph already declares entities and relationships. The connector turns it into Kumo tables with no per-graph configuration.</dd>
+          <dt>Graph context Kumo doesn't derive itself</dt>
+          <dd>One AQL pass counts known labels among each vertex's neighbours. On OFAC that took Kumo from 0.37 to above 0.90.</dd>
+          <dt>Results stay in the graph</dt>
+          <dd>Predictions and scores are attributes on the source vertices, queryable with AQL, GraphRAG and applications next to the data they describe.</dd>
+          <dt>Runs next to the data</dt>
+          <dd>On the Arango Platform the connector is one BYOC container that acts as the signed-in user, with no password, no configuration and no egress.</dd>
+        </dl>
+      </div>
+      <div class="span2">
+        <h3>Security, governance and controls</h3>
+        <div class="two">
+          <div><div class="lbl" style="color:var(--nv)">NVIDIA side</div>
+            <ul><li>Model weights pinned to a released version and baked into the image</li><li>Hugging Face offline at run time (<code>HF_HUB_OFFLINE=1</code>)</li><li>NIM endpoint on your own network in Pattern B</li><li>Kumo request limits cap what one call can send (30 MiB)</li></ul></div>
+          <div><div class="lbl" style="color:var(--arango)">Arango</div>
+            <ul><li>Every request runs as the signed-in user; database permissions apply</li><li>No credentials in the pod; sidecar tokens for background work</li><li>Past predictions (<code>kumo_*</code>) never become features</li><li>Hold-out labels kept outside the graph in evaluation runs</li></ul></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECURITY -->
+  <section id="security">
+    <h2>Security &amp; governance mapping</h2>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>Concern</th><th>Pattern A · on the platform</th><th>Pattern B · on GPU nodes</th></tr></thead>
+      <tbody>
+        <tr><td>Who can call</td><td>Users signed in to the Arango Platform; the gateway authenticates them. A request without a token gets a 401</td><td>Whoever can run jobs on the GPU host</td></tr>
+        <tr><td>What it can read and write</td><td>Only what the signed-in user may: the service uses their forwarded JWT</td><td>What the configured database user may</td></tr>
+        <tr><td>Secrets</td><td>None in the pod. Background work gets sidecar-minted tokens for the same user</td><td>A database username and password on the host (nx-arangodb 1.3.1 can't use a token), plus an NGC API key for the NIM</td></tr>
+        <tr><td>Network</td><td>Database only, through the injected endpoint and CA. No egress</td><td>Database endpoint and NIM endpoint</td></tr>
+        <tr><td>Model supply chain</td><td><code>nvidia/Kumo-Relational</code> v1.0.1 baked in at build; Hugging Face offline</td><td>NIM image from NVIDIA NGC; <code>nx-cugraph-cu12</code> from <code>pypi.nvidia.com</code></td></tr>
+        <tr><td>Leakage</td><td colspan="2"><code>kumo_*</code> attributes are excluded from the schema. Evaluation hold-outs live in a collection outside the graph, and the demo asserts no held-out label is visible before predicting</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <!-- OPEN QUESTIONS -->
+  <section id="open">
+    <h2>V1 assumptions &amp; open questions</h2>
+    <p class="sub">As of December 2026. Each item shows the working assumption this draft uses.</p>
+    <h3>Open questions</h3>
+    <ol class="oq">
+      <li><b>The Kumo Relational NIM path has not been run.</b> It needs an NGC API key. Every Kumo number on this page is in-process Kumo.<span class="asm"><b>Assumption:</b> the connector works unchanged with <code>--nim http://host:8000</code>. Accuracy through the NIM is still to be measured.</span></li>
+      <li><b>Kumo on CUDA gives different predictions from CPU.</b> It is deterministic on CUDA, CPU and Apple GPU, and CPU and Apple GPU agree exactly. On CUDA only 12% of OFAC labels match the CPU run, with probabilities differing by up to 0.86; turning off TF32 changes nothing. Without Arango context OFAC accuracy drops by 0.08–0.10; with it the gap mostly closes (0.895 against 0.902).<span class="asm"><b>Assumption:</b> quote CPU accuracy, and raise the divergence with NVIDIA before quoting GPU accuracy.</span></li>
+      <li><b>nx-arangodb 1.3.1 limits.</b> On a GPU it leaves vertices with no edges out of the cuGraph graph, so they get no score, and it can't use a token-only connection such as the platform's. Fixes are proposed in <a href="https://github.com/arangodb/nx-arangodb/pull/90">arangodb/nx-arangodb#90</a> and <a href="https://github.com/arangodb/nx-arangodb/pull/91">#91</a>, both open.<span class="asm"><b>Assumption:</b> on the platform, PageRank reads the graph over AQL into plain NetworkX. On GPU, isolated vertices go unscored until the fixes merge.</span></li>
+      <li><b>BYOC has no GPU today.</b><span class="asm"><b>Assumption:</b> GPU work goes to a Kumo NIM the platform can reach, or to GPU nodes (Pattern B), until the platform offers GPU nodes.</span></li>
+      <li><b>nx-cugraph is archived upstream.</b> Its GitHub repository is marked deprecated, with RAPIDS 26.12 as its last release, and points users to cuGraph.<span class="asm"><b>Assumption:</b> Pattern B keeps <code>nx-cugraph-cu12</code> for now; check the RAPIDS migration path before a customer build.</span></li>
+      <li><b>Kumo request limits.</b> At most 10 classes, 15 tables and 6 hops; 1,000 context rows by default (10,000 at most); 30 MiB per request.<span class="asm"><b>Assumption:</b> targets fit within these caps (the OFAC demo uses 10 program classes). Larger graphs need a narrower schema per query.</span></li>
+      <li><b>Collection reads.</b> <code>read_graph</code> pulls whole collections through AQL.<span class="asm"><b>Assumption:</b> fine at the sizes measured here (up to the 80k-vertex F1 graph). Switch to phenolrs once graphs reach millions of rows.</span></li>
+      <li><b>Memory on the platform.</b> Kumo needs about 2–2.5 GB of RAM; the chart requests 512Mi with no limit.<span class="asm"><b>Assumption:</b> the namespace allows about 3 GB per pod. A lower limit kills the pod.</span></li>
+      <li><b>PageRank's lift on OFAC is unstable.</b> 0.46–0.50 across servers and runs with identical PageRank values; on F1 it adds nothing.<span class="asm"><b>Assumption:</b> quote the neighbour-count result, not PageRank. Treat graph algorithms as an option to test per use case.</span></li>
+    </ol>
+  </section>
+
+  <!-- SOURCES -->
+  <section id="sources">
+    <h2>Sources</h2>
+    <ul class="src">
+      <li><a href="https://huggingface.co/nvidia/Kumo-Relational">NVIDIA Kumo Relational (Hugging Face model card)</a></li>
+      <li><a href="https://relbench.stanford.edu/">RelBench: relational deep learning benchmark (rel-f1)</a></li>
+      <li><a href="https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML">OFAC SDN list, advanced XML export (US Treasury)</a></li>
+      <li><a href="https://github.com/arangodb/nx-arangodb">nx-arangodb (GitHub)</a></li>
+      <li><a href="https://github.com/arangodb/nx-arangodb/pull/90">nx-arangodb PR #90</a></li>
+      <li><a href="https://github.com/arangodb/nx-arangodb/pull/91">nx-arangodb PR #91</a></li>
+      <li><a href="https://github.com/rapidsai/nx-cugraph">nx-cugraph: GPU backend for NetworkX (GitHub)</a></li>
+      <li><a href="https://docs.rapids.ai/api/cugraph/stable/">RAPIDS cuGraph documentation</a></li>
+      <li><a href="https://docs.rapids.ai/install/">RAPIDS installation</a></li>
+    </ul>
+  </section>
+
+  <!-- PRINT APPENDIX (filled just before printing) -->
+  <section id="printDetails" class="print-only"></section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">V1 draft · compiled from the Arango × Kumo Relational connector, its measured runs (December 2026) and public NVIDIA and Arango material · Not an official support statement. Validate the open questions before you make customer commitments.</div>
+</footer>
+
+<div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popTitle" tabindex="-1"></div>
+
+<script>
+(function(){
+'use strict';
+const ILLUS = 'Illustrative, adapted from the connector code. Check names and fields against the version you deploy.';
+const HF_DOC = 'https://huggingface.co/nvidia/Kumo-Relational';
+const NXA_DOC = 'https://github.com/arangodb/nx-arangodb';
+const NXC_DOC = 'https://github.com/rapidsai/nx-cugraph';
+const CUG_DOC = 'https://docs.rapids.ai/api/cugraph/stable/';
+
+let pattern = 'A';
+
+/* ======================================================================
+   GEOMETRY  (values may be {A:…, B:…}; nodes, zones and edges may have only:'A'|'B')
+   ====================================================================== */
+const Z = [
+  {id:'c-client', r:[16,40,262,740], cls:'z-cl', lbl:'CLIENTS', lc:'mut'},
+  {id:'c-platform', only:'A', r:[296,40,850,740], cls:'z-amp', lbl:'ARANGO PLATFORM · BYOC', lc:'ar', icon:'arango'},
+  {id:'c-uds', only:'A', r:[576,84,554,392], cls:'z-svc', lbl:'BYOC CONTAINER · :8000 · NO GPU · NO EGRESS', lc:'mut'},
+  {id:'c-gpu', only:'B', r:[296,40,850,436], cls:'z-nv', lbl:'NVIDIA GPU HOST · CUDA', lc:'nv', icon:'nv'},
+  {id:'c-db', r:{A:[312,500,818,256], B:[296,500,850,280]}, cls:{A:'z-dep',B:'z-amp'}, lbl:{A:'ARANGODB DEPLOYMENT', B:'ARANGODB · ON THE PLATFORM OR SELF-MANAGED'}, lc:'ar', icon:{A:null,B:'arango'}},
+  {id:'c-src', r:{A:[1190,40,390,580], B:[1190,40,390,410]}, cls:{A:'z-cl',B:'z-nv'}, lbl:{A:'BUILD TIME · CI', B:'NVIDIA SOFTWARE'}, lc:{A:'mut',B:'nv'}, icon:{A:null,B:'nv'}}
+];
+
+/* node: [x,y,w,h, icon, overline, title, subs, only] */
+const N = {
+  user:     [36,110,222,150,'users','CALLER','Analyst or app',{A:['Signed in to the','Arango Platform;','calls /api/* or /docs'],B:['Runs the connector','job on the GPU host']}],
+  consumers:[36,620,222,150,'docs','CONSUMERS · AQL','Apps · GraphRAG',['Query kumo_*, graph_*','and nbr_* attributes','next to the data']],
+  gateway:  [316,110,236,150,'arango','ARANGO PLATFORM','Gateway',['/_service/uds/_global/','<name>/ · prefix stripped','forwards the user JWT'],'A'],
+  sidecar:  [316,300,236,124,'arango','ARANGO PLATFORM','Integration sidecar',['Mints tokens for','background work'],'A'],
+  service:  [596,124,230,300,'container','BYOC · FASTAPI','Connector API',['uvicorn on :8000, UID 1001','','schema_from_graph','neighbour_counts','graph_features','write_back','','/api/predict · /docs …'],'A'],
+  runner:   [596,124,230,300,'container','GPU HOST · PYTHON','Connector job',['Same arango_kumo code','','schema_from_graph','neighbour_counts','graph_features','write_back','','--nim http://host:8000'],'B'],
+  kumo:     [866,124,248,140,'kumo','NVIDIA · IN-PROCESS','Kumo Relational',['SDMClient.in_process()','CPU torch · ~2–2.5 GB'],'A'],
+  nim:      [866,124,248,140,'kumo','NVIDIA NIM · GPU','Kumo Relational',['NIM over HTTP','same PQL, same schema'],'B'],
+  netx:     [866,284,248,140,'cpu','CPU · IN-PROCESS','NetworkX',['PageRank; graph read','over AQL'],'A'],
+  cugraph:  [866,284,248,140,'cugraph','NVIDIA RAPIDS · GPU','nx-cugraph',['PageRank, loaded','through nx-arangodb'],'B'],
+  graph:    [332,548,400,170,'arango','ARANGODB','Named graph',['Vertex + edge collections','OFAC: parties ↔ related','Results land on vertices:','kumo_* · graph_* · nbr_*']],
+  aql:      [770,548,344,170,'arango','AQL LANE · IN THE DATABASE','neighbour_counts',['One AQL pass over 1-hop','neighbours, writes','nbr_<label> counts']],
+  hf:       [1206,110,358,130,'kumo','HUGGING FACE','nvidia/Kumo-Relational',['v1.0.1 weights,','downloaded at build only'],'A'],
+  image:    [1206,280,358,130,'container','BUILD OUTPUT','Container image',['CPU torch · weights · OFAC','HF_HUB_OFFLINE=1'],'A'],
+  ofac:     [1206,450,358,130,'docs','US TREASURY','OFAC SDN list',['SDN_ADVANCED.XML,','demo data baked in'],'A'],
+  ngc:      [1206,110,358,130,'kumo','NVIDIA NGC','Kumo Relational NIM',['NIM container image;','needs an NGC API key'],'B'],
+  pypi:     [1206,280,358,130,'cugraph','PYPI.NVIDIA.COM','nx-cugraph-cu12',['pip install on the','GPU host'],'B']
+};
+
+/* edges: id: [d, dashed?, both-arrows?] — d may be {A,B}; null = absent in that pattern */
+const E = {
+  e1:  [{A:'M258,185 H316', B:'M258,185 H596'}],
+  e2:  [{A:'M552,185 H596', B:null}],
+  e3:  [{A:'M552,362 H596', B:null}, 1, true],
+  e4:  ['M826,194 H866', 0, true],
+  e5:  ['M826,354 H866', 0, true],
+  e6:  ['M620,424 V548'],
+  e7:  ['M670,548 V424'],
+  e8:  ['M720,424 V548'],
+  e9:  ['M800,424 V548'],
+  e10: ['M770,633 H732', 0, true],
+  e11: ['M258,695 H332', 0, true],
+  e12: [{A:'M1385,240 V280', B:null}, 1],
+  e13: [{A:'M1385,450 V410', B:null}, 1],
+  e14: [{A:'M1206,345 H1130', B:null}, 1],
+  e15: [{A:null, B:'M1206,194 H1114'}, 1],
+  e16: [{A:null, B:'M1206,354 H1114'}, 1]
+};
+const EDGE_STEP = {e12:0,e13:0,e14:0,e15:0,e16:0,e1:1,e2:2,e3:2,e6:3,e5:4,e9:5,e10:5,e7:6,e4:7,e8:8,e11:9};
+const LABELS = [
+  [{A:262,B:300},172,{A:'HTTPS',B:'runs the job'}],
+  [1138,{A:376,B:342},{A:'image',B:'pip'}],
+  [1124,182,{A:null,B:'pull'}],
+  [{A:336,B:316},492,{A:'reads & writes as the user',B:'direct · user + password'}],
+  [262,684,'AQL']
+];
+const BADGES = [[{A:1168,B:1172},{A:345,B:194}],[{A:287,B:427},185],[{A:574,B:560},{A:185,B:488}],[620,488],[846,354],[800,488],[670,488],[846,194],[720,488],[295,695]];
+
+/* ======================================================================
+   SNIPPETS
+   ====================================================================== */
+const S = {
+whoami:{label:'Check who the service acts as',note:'Through the platform gateway the browser session supplies the token; from a script, pass a platform JWT as a bearer token.',code:
+`curl -H "Authorization: Bearer $TOKEN" \\
+  https://<platform-host>/_service/uds/_global/<name>/api/whoami`},
+dockerfile:{label:'Dockerfile: everything baked in at build time (excerpt)',code:
+`FROM python:3.12-slim
+# ... uv sync --extra service ...
+
+# Kumo Relational weights, pinned, then the OFAC list for the demo
+RUN python -c "from huggingface_hub import hf_hub_download as d; \\
+[d('nvidia/Kumo-Relational', f, revision='v1.0.1') \\
+  for f in ('config.json', 'classifier.pt', 'regressor.pt')]" \\
+ && python -c "import urllib.request as u; u.urlretrieve( \\
+  'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML', \\
+  '/opt/data/SDN_ADVANCED.XML')"
+
+ENV HF_HUB_OFFLINE=1
+USER 1001
+EXPOSE 8000
+CMD ["uvicorn", "arango_kumo.service.app:app", "--host", "0.0.0.0", "--port", "8000"]`},
+ofacLoad:{label:'Load the OFAC demo graph',note:'Replaces the graph and its parties/related collections in the database the X-Arango-Database header names (_system by default). Hidden programs go to ofac_holdout, which is not part of the graph, so Kumo never reads them.',code:
+`curl -X POST .../api/demo/ofac/load -H "Content-Type: application/json" -d '{}'
+# or hide the newest designations instead:
+curl -X POST .../api/demo/ofac/load -H "Content-Type: application/json" -d '{"split": "time"}'`},
+graphFeatures:{label:'Graph-algorithm lane: PageRank onto every vertex',code:
+`# HTTP (Pattern A): NetworkX on CPU, graph read over AQL
+curl -X POST .../api/graph-features -d '{"graph": "ofac"}'
+
+# Python (Pattern B): nx-arangodb dispatches to nx-cugraph when it is installed
+from arango_kumo import graph_features
+graph_features(db, "ofac")          # writes graph_pagerank on every vertex`},
+neighbourAql:{label:'AQL lane: neighbour_counts (the query it runs)',note:'Only labels present in the database are counted, so vertices whose label is blanked for prediction leak nothing.',code:
+`// labels = every known value of @a in @@c
+FOR p IN @@c
+  LET found = (FOR n IN 1 ANY p GRAPH @g FILTER n[@a] != null RETURN n[@a])
+  UPDATE p WITH ZIP(@names,
+    (FOR l IN @labels RETURN LENGTH(FOR f IN found FILTER f == l RETURN 1)))
+  IN @@c
+
+# via HTTP
+curl -X POST .../api/neighbour-counts \\
+  -d '{"graph": "ofac", "collection": "parties", "attribute": "program"}'`},
+schemaPy:{label:'The connector in Python',code:
+`from arango_kumo import schema_from_graph, graph_features, neighbour_counts, write_back
+from sdm_client import KumoRelational, PredictiveQuery, SDMClient
+
+schema = schema_from_graph(db, "ofac")                 # any named graph
+request = PredictiveQuery("PREDICT parties.program FOR EACH parties._key",
+                          schema).materialize(indices=keys)
+client = SDMClient.in_process()                        # Pattern A; Pattern B: the NIM
+out = client.predict(request, model=KumoRelational()).to_pandas()
+write_back(db, "parties", out)                         # kumo_prediction, kumo_probability_*`},
+predict:{label:'POST /api/predict',note:'Give exactly one of keys or keys_aql. anchor_time and time_columns are optional, for temporal targets.',code:
+`curl -X POST .../api/predict -H "Content-Type: application/json" -d '{
+  "graph": "ofac",
+  "query": "PREDICT parties.program FOR EACH parties._key",
+  "keys_aql": "FOR h IN ofac_holdout RETURN h._key",
+  "write_back_to": "parties"
+}'
+# then
+curl .../api/demo/ofac/score     # {"held_out": 1000, "predicted": 1000, "accuracy": ...}`},
+gpuRun:{label:'Pattern B: the same scripts on a GPU host',code:
+`pip install nx-cugraph-cu12 --extra-index-url https://pypi.nvidia.com
+
+python scripts/demo_ofac.py SDN_ADVANCED.XML --nim http://<nim-host>:8000
+python scripts/demo_f1.py --cutoff 2010-01-01 --nim http://<nim-host>:8000
+# without --nim, Kumo runs in-process (on CUDA when torch sees a GPU)`},
+results:{label:'Query the results in AQL',code:
+`FOR p IN parties
+  FILTER p.kumo_prediction != null
+  SORT p.graph_pagerank DESC
+  LIMIT 20
+  RETURN { party: p._key, predicted: p.kumo_prediction,
+           pagerank: p.graph_pagerank, neighbours: p["nbr_RUSSIA-EO14024"] }`}
+};
+
+/* ======================================================================
+   COMPONENT DETAILS
+   ====================================================================== */
+const D = {
+  user:{tag:['cl','Caller'],icon:'users',title:'Caller: analyst or application',what:'Whoever starts a run. In Pattern A that is a user signed in to the Arango Platform, using the demo page, Swagger at /docs, or any HTTP client with their platform token. In Pattern B it is a data scientist or scheduled job on the GPU host.',
+    cfg:['Pattern A: every request carries the user\'s identity, and the service acts as that user','Pattern B: the job runs with the database credentials configured on the GPU host'],snips:['whoami']},
+  consumers:{tag:['cl','Consumers'],icon:'docs',title:'Applications, AQL and GraphRAG',what:'The point of the architecture: predictions and graph features are ordinary attributes on the vertices they describe, so anything that already queries the graph can use them. No separate prediction store to keep in sync.',
+    cfg:['kumo_prediction and kumo_probability_* per predicted vertex','graph_pagerank and nbr_<label> from the two context lanes','Combine them with traversals, for example to rank a predicted party\'s network'],snips:['results']},
+  gateway:{tag:['ar','Arango Platform'],icon:'arango',title:'Platform gateway',what:'Fronts every BYOC service. It authenticates the user, routes /_service/uds/_global/<name>/ to the container with the prefix stripped, and forwards the user\'s JWT in the Authorization header.',
+    cfg:['The service serves its UI in place and Swagger with relative URLs, so both work under the mount','A request without a token never reaches the API: it gets a 401']},
+  sidecar:{tag:['ar','Arango Platform'],icon:'arango',title:'Integration sidecar',what:'Injected next to the container by the platform. It resolves identity and mints tokens for work that outlives a request, such as load jobs, renewed before they expire.',
+    cfg:['Request work uses the forwarded user JWT as is','Background work asks the sidecar for a token for the same user','Work started at boot has no user and runs as a configured service user']},
+  service:{tag:['ar','BYOC service'],icon:'container',title:'Connector API (BYOC container)',what:'A FastAPI service that wraps the connector: schema_from_graph, graph_features, neighbour_counts and write_back, plus the OFAC demo. It runs Kumo Relational in the same process on CPU.',
+    cfg:['One container on port 8000 as UID 1001, health check on /health','No environment variables to set: it connects to the injected ARANGO_DEPLOYMENT_ENDPOINT with the injected CA','Every database call uses the caller\'s token; no password lives in the pod','No network at run time: CPU torch, Kumo weights and the OFAC list are in the image','Endpoints: /api/whoami, /api/graphs, /api/graph-features, /api/neighbour-counts, /api/predict, /api/demo/ofac/load, /api/demo/ofac/score; demo page at /, Swagger at /docs'],snips:['predict','dockerfile']},
+  runner:{tag:['nv','Pattern B'],icon:'container',title:'Connector job on the GPU host',what:'The same arango_kumo package, run as a Python job or script on an NVIDIA GPU host. Kumo is called as a NIM with --nim, and NetworkX calls dispatch to nx-cugraph.',
+    cfg:['Connects straight to the database endpoint with a username and password, because nx-arangodb 1.3.1 reads those off the connection','Same schema mapping, same write-back, same results in the graph','Without --nim, Kumo runs in-process, on CUDA when available'],snips:['gpuRun','schemaPy']},
+  kumo:{tag:['nv','NVIDIA'],icon:'kumo',title:'Kumo Relational, in-process (CPU)',what:'NVIDIA\'s pretrained foundation model for classification and regression across related tables, using in-context learning. Here it runs inside the service process through sdm_client\'s SDMClient.in_process(), from the nvidia/Kumo-Relational v1.0.1 weights baked into the image.',
+    cfg:['Loaded on first use; loading the weights takes a few seconds','About 2–2.5 GB of RAM once loaded','CPU-only torch; Kumo on a Linux CPU matched Apple silicon exactly','Limits per request: 10 classes, 15 tables, 6 hops, 30 MiB'],snips:['schemaPy'],links:[['Kumo Relational on Hugging Face',HF_DOC]]},
+  nim:{tag:['nv','NVIDIA NIM'],icon:'kumo',title:'Kumo Relational NIM (GPU)',what:'Kumo Relational served as an NVIDIA NIM on GPU nodes. The connector sends it the same PQL query over the same schema it would run in-process.',
+    cfg:['Point the scripts at it with --nim http://<host>:8000','Not yet run: it needs an NGC API key','Kumo on CUDA (in-process) gave different predictions from CPU; check the NIM before quoting GPU accuracy'],snips:['gpuRun'],links:[['Kumo Relational on Hugging Face',HF_DOC]]},
+  netx:{tag:['cl','CPU'],icon:'cpu',title:'NetworkX PageRank (CPU)',what:'The graph-algorithm lane on the platform. graph_features reads every vertex and edge of the named graph over AQL into a plain NetworkX graph, runs PageRank, and writes graph_pagerank onto each vertex.',
+    cfg:['Uses AQL instead of nx-arangodb because nx-arangodb 1.3.1 can\'t use the platform\'s token-only connection','Kumo then reads graph_pagerank as an ordinary feature'],snips:['graphFeatures']},
+  cugraph:{tag:['nv','NVIDIA RAPIDS'],icon:'cugraph',title:'nx-arangodb → nx-cugraph (GPU)',what:'nx-arangodb loads the named graph from ArangoDB and dispatches NetworkX calls to nx-cugraph when it is installed on an NVIDIA GPU host. PageRank on the 80k-vertex F1 graph took 0.36 s against 2.45 s in NetworkX.',
+    cfg:['pip install nx-cugraph-cu12 --extra-index-url https://pypi.nvidia.com; no code change','nx-arangodb 1.3.1 on a GPU leaves vertices with no edges out, so they get no score (PR #90 open)','End-to-end time was the same as CPU at this size: writing scores back dominates','nx-cugraph is archived upstream in favour of cuGraph; check before a customer build'],snips:['graphFeatures'],links:[['nx-arangodb',NXA_DOC],['nx-cugraph',NXC_DOC],['RAPIDS cuGraph docs',CUG_DOC]]},
+  graph:{tag:['ar','ArangoDB'],icon:'arango',title:'Named graph',what:'The connected data, as vertex and edge collections under one named graph. The graph definition is the schema the connector needs: it maps it to Kumo tables with no per-graph configuration, and every result is written back onto the same vertices.',
+    cfg:['Vertex collection → table keyed on _key','Many-to-one edge collection without attributes → foreign-key column; any other edge collection → link table','ISO-8601 date strings → timestamps','kumo_* attributes are left out of the schema, so past predictions never become features','OFAC demo: 19.6k parties and 9.3k relationships; held-out programs live in ofac_holdout, outside the graph'],snips:['ofacLoad']},
+  aql:{tag:['ar','ArangoDB'],icon:'arango',title:'AQL lane: neighbour_counts',what:'The context Kumo can\'t derive itself. In the OFAC run Kumo did not carry known neighbours\' programs across a party-to-party graph. One AQL pass counts each known label among every vertex\'s 1-hop neighbours and stores the counts as nbr_<label>, which lifted Kumo from 0.37 to above 0.90.',
+    cfg:['Runs inside the database: no data leaves Arango','Counts neighbours in either direction','Only labels present in the database are counted, so blanked targets leak nothing'],snips:['neighbourAql']},
+  hf:{tag:['nv','NVIDIA'],icon:'kumo',title:'nvidia/Kumo-Relational on Hugging Face',what:'NVIDIA\'s open weights for Kumo Relational. The image build downloads the pinned v1.0.1 revision (config, classifier and regressor), so the running container never contacts Hugging Face.',
+    cfg:['Pinned revision v1.0.1','HF_HUB_OFFLINE=1 at run time','Weights are released under OpenMDW 1.1, per the model card'],links:[['Model card',HF_DOC]]},
+  image:{tag:['cl','Build'],icon:'container',title:'Container image',what:'Built and smoke-tested by CI on every push. CI proves the air gap: the image loads OFAC, predicts and scores inside a Docker network with no internet access.',
+    cfg:['python:3.12-slim with CPU-only torch','Kumo weights and the OFAC list baked in at build time','Runs as UID 1001 on port 8000','A rebuild bakes in the current OFAC list, so demo numbers move by a point or two'],snips:['dockerfile']},
+  ofac:{tag:['cl','Data'],icon:'docs',title:'OFAC SDN list (demo data)',what:'The US Treasury\'s Specially Designated Nationals list in its advanced XML form. The demo parses parties and their relationships into a graph and predicts each hidden party\'s sanctions program.',
+    cfg:['Baked into the image at build time; the platform run used the list of 2026-12-16 (19.6k parties)','10 program classes, the Kumo Relational cap'],links:[['SDN advanced XML export','https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML']]},
+  ngc:{tag:['nv','NVIDIA NGC'],icon:'kumo',title:'Kumo Relational NIM image (NGC)',what:'The NIM container that serves Kumo Relational on GPU nodes, pulled from NVIDIA NGC. Pulling it needs an NGC API key, which is why this path has not been run yet.',
+    cfg:['Run it on your GPU nodes and point the connector at it with --nim','Keep the NGC key on the GPU host, not in the database']},
+  pypi:{tag:['nv','NVIDIA RAPIDS'],icon:'cugraph',title:'nx-cugraph-cu12',what:'The NetworkX GPU backend for CUDA 12, installed from NVIDIA\'s package index. Once installed, nx-arangodb sends NetworkX calls to it with no code change.',
+    cfg:['pip install nx-cugraph-cu12 --extra-index-url https://pypi.nvidia.com','Hiding the GPU (CUDA_VISIBLE_DEVICES=) while it is installed makes nx-arangodb 1.3.1 crash'],links:[['nx-cugraph',NXC_DOC]]}
+};
+
+const CD = {
+  'c-client':{tag:['cl','Clients'],title:'Clients',what:'Who starts a run, and who uses the results. Neither needs to know about Kumo: callers use an HTTP API or a script, and consumers query attributes in the graph.'},
+  'c-platform':{tag:['ar','Arango Platform'],icon:'arango',title:'Arango Platform (BYOC)',what:'The platform runs the database, routes user requests to bring-your-own-container (BYOC) services and gives each one an identity. The connector runs here as one container next to the database.',
+    cfg:['The gateway routes /_service/uds/_global/<name>/ and forwards the user JWT','The integration sidecar mints tokens for background work','The endpoint and CA are injected; the container needs no configuration','No GPU for BYOC containers today']},
+  'c-uds':{tag:['ar','BYOC container'],icon:'container',title:'BYOC container',what:'One image with the connector, the HTTP API, Kumo Relational on CPU and NetworkX. Nothing is fetched at run time.',
+    cfg:['Port 8000, UID 1001','CPU torch, Kumo weights (v1.0.1) and the OFAC list baked in; HF_HUB_OFFLINE=1','About 2–2.5 GB of RAM once Kumo is loaded; the chart requests 512Mi and sets no limit, so a namespace limit below about 3 GB kills the pod'],snips:['dockerfile']},
+  'c-gpu':{tag:['nv','NVIDIA'],icon:'nv',title:'NVIDIA GPU host',what:'Where Pattern B runs: a GPU host (the measured run used an AWS g6.xlarge with an NVIDIA L4) running the connector job, the Kumo Relational NIM and nx-cugraph.',
+    cfg:['Same connector code as Pattern A','Kumo: NIM with --nim, or in-process on CUDA','PageRank: nx-arangodb → nx-cugraph, about 7× faster than NetworkX on the 80k-vertex F1 graph'],snips:['gpuRun']},
+  'c-db':{tag:['ar','ArangoDB'],icon:'arango',title:'ArangoDB deployment',what:'Holds the connected data as a named graph, runs the AQL lane, and stores every result on the vertices it describes. Pattern A uses the deployment on the Arango Platform; Pattern B works against any ArangoDB the GPU host can reach.',
+    cfg:['Database permissions apply to every read and write','Results are ordinary attributes: kumo_*, graph_*, nbr_*','read_graph pulls whole collections through AQL; use phenolrs for multi-million-row graphs']},
+  'c-src':{tag:['nv','Supply chain'],icon:'nv',title:'Where the software comes from',what:'Pattern A takes everything at build time: the Kumo weights from Hugging Face and the OFAC list from the US Treasury, baked into the image. Pattern B pulls the NIM image from NVIDIA NGC and nx-cugraph from pypi.nvidia.com onto the GPU host.'}
+};
+
+/* ======================================================================
+   STEPS  (v: per-pattern overrides)
+   ====================================================================== */
+const STEPS = [
+  {t:'Build',v:{
+    A:{t:'Build the image',s:'CI bakes CPU torch, the Kumo weights and the OFAC list into one image.',
+       d:['CI builds the image on every push. It downloads the pinned nvidia/Kumo-Relational v1.0.1 weights from Hugging Face and the OFAC SDN list, then sets HF_HUB_OFFLINE=1 so nothing is fetched at run time.','CI then proves the air gap: inside a Docker network with no internet access, the image loads OFAC, predicts and scores. The image is deployed on the Arango Platform as a BYOC service.'],
+       n:['hf','ofac','image'],e:['e12','e13','e14'],snips:['dockerfile']},
+    B:{t:'Install on the GPU host',s:'Pull the Kumo NIM from NGC and install nx-cugraph next to the connector.',
+       d:['On the GPU host, run the Kumo Relational NIM (pulled from NVIDIA NGC with an NGC API key) and pip install nx-cugraph-cu12 from pypi.nvidia.com alongside the arango_kumo package.','The connector code doesn\'t change: nx-arangodb finds nx-cugraph on its own, and --nim points Kumo calls at the NIM.'],
+       n:['ngc','pypi','nim','cugraph'],e:['e15','e16'],snips:['gpuRun']}}},
+  {t:'Start a run',v:{
+    A:{t:'Call the service',s:'A signed-in user calls the connector API through the platform.',
+       d:['The user opens the service at /_service/uds/_global/<name>/: the demo page at /, Swagger at /docs, or any HTTP client with their platform token.','The X-Arango-Database header picks the database; it defaults to _system.'],
+       n:['user','gateway'],e:['e1'],snips:['whoami']},
+    B:{t:'Start the job',s:'A user or scheduler starts the connector job on the GPU host.',
+       d:['A data scientist or a scheduled job runs the connector on the GPU host, for example scripts/demo_ofac.py with --nim.','There is no platform gateway on this path; the job talks to the database directly in the next step.'],
+       n:['user','runner'],e:['e1'],snips:['gpuRun']}}},
+  {t:'Authenticate',v:{
+    A:{t:'Route and forward the user\'s token',s:'The gateway strips the prefix and forwards the user\'s JWT; the sidecar covers background work.',
+       d:['The platform gateway authenticates the user, strips /_service/uds/_global/<name>/ and forwards the request to the container on port 8000 with Authorization: Bearer <user JWT>.','The service uses that token as is for every database call, so it reads and writes only what that user may. A request without a token gets a 401. Work that outlives the request asks the integration sidecar for a token for the same user.'],
+       n:['gateway','service','sidecar'],e:['e2','e3']},
+    B:{t:'Connect to the database',s:'The job connects straight to ArangoDB with a username and password.',
+       d:['The job opens a python-arango connection to the database endpoint. nx-arangodb 1.3.1 reads a username and password off the connection, so a token-only connection does not work on this path yet (PR #91 open).','Every later step reads and writes through this connection.'],
+       n:['runner','graph'],e:['e6','e7','e8','e9']}}},
+  {t:'Load the graph',s:'The OFAC list becomes a named graph; 1,000 connected parties\' programs are hidden.',
+   d:['POST /api/demo/ofac/load parses the baked-in SDN list into parties (vertices) and related (edges), and writes them as the named graph ofac: 19.6k parties and 9.3k relationships.','It hides the sanctions programs of 1,000 connected parties in ofac_holdout, a collection outside the graph, so Kumo never reads them. {"split": "time"} hides the newest designations instead. With your own data this step is just the graph you already have.'],
+   n:['service','graph'],e:['e6'],snips:['ofacLoad'],
+   v:{B:{n:['runner','graph'],d:['scripts/demo_ofac.py parses the SDN list and writes the named graph ofac with write_graph: 19.6k parties and 9.3k relationships.','It hides 1,000 connected parties\' programs and asserts that none of them is visible in Arango before predicting. With your own data this step is just the graph you already have.']}}},
+  {t:'Graph-algorithm lane',s:'PageRank runs over the graph and graph_pagerank is stored on every vertex.',
+   v:{A:{n:['service','netx','graph'],e:['e5'],d:['POST /api/graph-features reads every vertex and edge of the graph over AQL into a NetworkX graph, runs PageRank on CPU and writes graph_pagerank onto each vertex.','On the platform this skips nx-arangodb, which can\'t use the token-only connection. Kumo later reads graph_pagerank as a feature. On OFAC its lift was unstable (0.46–0.50) and on F1 it added nothing, so treat it as an option to test.'],snips:['graphFeatures']},
+      B:{n:['runner','cugraph','graph'],e:['e5'],d:['graph_features loads the graph through nx-arangodb and runs PageRank, which nx-cugraph executes on the GPU: 0.36 s against 2.45 s in NetworkX on the 80k-vertex F1 graph.','Scores are written back as graph_pagerank. nx-arangodb 1.3.1 leaves vertices with no edges out of the GPU graph, so they get no score (PR #90 open).'],snips:['graphFeatures']}}},
+  {t:'AQL lane: neighbour counts',s:'One AQL pass stores nbr_<label> counts of known labels among each vertex\'s neighbours.',
+   d:['neighbour_counts finds every known program in parties, then one AQL pass counts, for each party, how many 1-hop neighbours (either direction) carry each program, and stores the counts as nbr_<program>.','This is the context Kumo doesn\'t derive on its own. It lifted OFAC accuracy from 0.37–0.38 to 0.905–0.910. Only labels present in the database are counted, so the hidden programs leak nothing.'],
+   n:['service','aql','graph'],e:['e9','e10'],snips:['neighbourAql'],v:{B:{n:['runner','aql','graph']}}},
+  {t:'Build the Kumo schema',s:'schema_from_graph reads the named graph and maps it to Kumo tables.',
+   d:['schema_from_graph reads every collection of the graph and maps it: vertex collections become tables keyed on _key, many-to-one attribute-less edges become foreign-key columns, other edges become link tables, and ISO date strings become timestamps.','kumo_* attributes are dropped, so earlier predictions never become features. graph_pagerank and nbr_* come along as ordinary columns. The keys to predict for come from AQL: FOR h IN ofac_holdout RETURN h._key.'],
+   n:['service','graph'],e:['e7'],snips:['schemaPy'],v:{B:{n:['runner','graph']}}},
+  {t:'Predict with Kumo Relational',
+   v:{A:{s:'The PQL query runs on Kumo Relational in the same process, on CPU.',n:['service','kumo'],e:['e4'],
+         d:['POST /api/predict materializes PREDICT parties.program FOR EACH parties._key over the schema for the held-out keys and runs it on Kumo Relational in-process (SDMClient.in_process()), on CPU, from the weights in the image.','The model is pretrained: there is no training step. The first call loads the weights, which takes a few seconds.'],snips:['predict']},
+      B:{s:'The same PQL query goes to the Kumo Relational NIM on the GPU.',n:['runner','nim'],e:['e4'],
+         d:['The job sends the same materialized query to the Kumo Relational NIM at --nim http://<host>:8000.','This path has not been run yet (it needs an NGC API key). Kumo in-process on CUDA gave different predictions from CPU, so check accuracy before quoting it.'],snips:['gpuRun']}}},
+  {t:'Write predictions back',s:'write_back merges kumo_prediction and kumo_probability_* onto the source documents.',
+   d:['write_back merges each output column onto the documents in parties as kumo_<column>: kumo_prediction and a kumo_probability_* per class. Existing documents are updated in place.','GET /api/demo/ofac/score compares kumo_prediction with ofac_holdout. Measured on the platform image with no network: 0.375 with Kumo alone, 0.911 after neighbour counts.'],
+   n:['service','graph'],e:['e8'],snips:['predict'],v:{B:{n:['runner','graph']}}},
+  {t:'Use the results',s:'Apps, AQL and GraphRAG query predictions and features in the graph.',
+   d:['Predictions and features are now attributes on the vertices they describe. Applications, AQL and GraphRAG query them next to the relationships, for example to review a predicted party\'s network.','The next prediction run ignores kumo_* attributes, so results never feed back as features.'],
+   n:['consumers','graph'],e:['e11'],snips:['results']}
+];
+
+const sObj = i => { const b=STEPS[i]; return (b.v&&b.v[pattern])?Object.assign({},b,b.v[pattern]):b; };
+const stepNodes = i => sObj(i).n;
+const stepEdges = i => sObj(i).e||[];
+const stepText  = i => sObj(i).d;
+const stepTitle = i => sObj(i).t;
+const stepShort = i => sObj(i).s;
+
+/* ======================================================================
+   RENDER
+   ====================================================================== */
+const NS='http://www.w3.org/2000/svg';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pick=v=>(v!==null&&typeof v==='object'&&!Array.isArray(v)&&('A' in v||'B' in v))?v[pattern]:v;
+const shown=o=>!o||o===pattern;
+function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+const svg=$('#arch'), pop=$('#pop');
+
+function render(){
+  ['zones','edges','labels','nodes','badges'].forEach(id=>{const g=document.getElementById(id);while(g.firstChild)g.removeChild(g.firstChild);});
+  const gz=$('#zones');
+  Z.forEach(z=>{
+    if(!shown(z.only))return;
+    const r=pick(z.r), icon=pick(z.icon||null), lbl=pick(z.lbl);
+    el('rect',{class:'zone '+pick(z.cls),x:r[0],y:r[1],width:r[2],height:r[3],rx:12,'data-cid':z.id,tabindex:0,role:'button','aria-label':lbl},gz);
+    let tx=r[0]+14;
+    if(icon){el('use',{href:'#i-'+icon,x:r[0],y:r[1],width:30,height:30,'pointer-events':'none'},gz);tx=r[0]+38;}
+    const t=el('text',{class:'zl '+pick(z.lc),x:tx,y:r[1]+20},gz);t.textContent=lbl;
+  });
+  const ge=$('#edges');
+  Object.entries(E).forEach(([id,[dv,dash,both]])=>{
+    const d=pick(dv); if(!d)return;
+    if(EDGE_STEP[id]!==undefined)el('path',{class:'edge-hit',d,'data-step':EDGE_STEP[id]},ge);
+    const a={class:'edge'+(dash?' dash':''),id,d,'marker-end':'url(#arr)'};
+    if(both)a['marker-start']='url(#arr)';
+    el('path',a,ge);
+  });
+  const gl=$('#labels');
+  LABELS.forEach(([x,y,t])=>{const txt=pick(t);if(!txt)return;const l=el('text',{class:'elabel',x:pick(x),y:pick(y)},gl);l.textContent=txt;});
+  const gn=$('#nodes');
+  Object.entries(N).forEach(([id,v])=>{
+    const [x,y,w,h,icon,ov,title,subs,only]=v;
+    if(!shown(only))return;
+    const g=el('g',{class:'node','data-id':id,tabindex:0,role:'button','aria-label':title},gn);
+    el('rect',{class:'box',x,y,width:w,height:h,rx:9},g);
+    el('use',{href:'#i-'+icon,x:x+12,y:y+12,width:40,height:40,class:(icon==='users'||icon==='docs')?'usr':''},g);
+    const o=el('text',{class:'ov',x:x+62,y:y+27},g);o.textContent=ov;
+    const t=el('text',{class:'t',x:x+62,y:y+47},g);t.textContent=title;
+    pick(subs).forEach((s,i)=>{const st=el('text',{class:'s',x:x+14,y:y+76+i*19},g);st.textContent=s;});
+  });
+  const gb=$('#badges');
+  BADGES.forEach(([cx,cy],i)=>{
+    const g=el('g',{class:'badge','data-step':i,tabindex:0,role:'button','aria-label':'Step '+(i+1)+': '+stepTitle(i)},gb);
+    el('circle',{cx:pick(cx),cy:pick(cy),r:12},g);const t=el('text',{x:pick(cx),y:pick(cy)},g);t.textContent=i+1;
+  });
+}
+
+/* ======================================================================
+   POPOVER CONTENT
+   ====================================================================== */
+function snipHtml(k){const s=S[k];return `<div class="snip"><div class="bar"><span>${esc(s.label)}</span><button class="copy" type="button" data-copy="${k}">Copy</button></div><pre><code>${esc(s.code)}</code></pre><div class="note">${s.note?esc(s.note)+' ':''}${ILLUS}</div></div>`;}
+function iconHtml(icon){return icon?`<svg viewBox="0 0 64 64"><use href="#i-${icon}"/></svg>`:'';}
+function stepsFor(id){const r=[];STEPS.forEach((s,i)=>{if(stepNodes(i).includes(id))r.push(i);});return r;}
+function head(tag,title,icon){return `<button class="x" type="button" aria-label="Close" data-close>×</button><div class="head">${iconHtml(icon)}<div><span class="tag ${tag[0]}">${esc(tag[1])}</span><h3 id="popTitle">${esc(title)}</h3></div></div>`;}
+function detailHtml(d,id){
+  let h=head(d.tag,d.title,d.icon)+`<p>${esc(d.what)}</p>`;
+  if(d.opts)h+=d.opts.map(o=>`<div class="opt"><b>${esc(o[0])}</b><span>${esc(o[1])}</span></div>`).join('');
+  if(d.cfg&&d.cfg.length)h+=`<h4>${d.cfgH||'In this architecture'}</h4><ul>${d.cfg.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>`;
+  if(d.snips)h+=`<h4>Configuration</h4>`+d.snips.map(snipHtml).join('');
+  const st=id?stepsFor(id):[];
+  if(st.length)h+=`<h4>Appears in steps</h4><div class="chiplinks">${st.map(i=>`<button type="button" data-step-go="${i}">${i+1} · ${esc(stepTitle(i))}</button>`).join('')}</div>`;
+  if(d.links&&d.links.length)h+=`<h4>Docs</h4><div class="links">${d.links.map(l=>`<a href="${l[1]}" target="_blank" rel="noopener">${esc(l[0])} ↗</a>`).join('')}</div>`;
+  return h;
+}
+function stepHtml(i){
+  const s=sObj(i);
+  let h=head(['step','Step '+(i+1)+' of '+STEPS.length],s.t,null)+stepText(i).map(p=>`<p>${esc(p)}</p>`).join('');
+  if(s.snips)h+=`<h4>On the wire</h4>`+s.snips.map(snipHtml).join('');
+  h+=`<h4>Components</h4><div class="chiplinks">${stepNodes(i).filter(id=>D[id]).map(id=>`<button type="button" data-goto="${id}">${esc(D[id].title)}</button>`).join('')}</div>`;
+  h+=`<div class="nav"><button type="button" data-step-go="${i-1}" ${i===0?'disabled':''}>← Previous</button><button type="button" data-step-go="${i+1}" ${i===STEPS.length-1?'disabled':''}>Next →</button></div>`;
+  return h;
+}
+
+/* ======================================================================
+   POPOVER POSITIONING
+   ====================================================================== */
+let anchorFn=null;
+function rectOf(els){let l=1e9,t=1e9,r=-1e9,b=-1e9;els.forEach(e=>{if(!e)return;const q=e.getBoundingClientRect();l=Math.min(l,q.left);t=Math.min(t,q.top);r=Math.max(r,q.right);b=Math.max(b,q.bottom);});return {left:l,top:t,right:r,bottom:b,width:r-l,height:b-t};}
+function place(){
+  if(!pop.classList.contains('open')||!anchorFn)return;
+  if(innerWidth<=720){pop.style.left='';pop.style.top='';return;}
+  const a=anchorFn(), m=12, W=innerWidth, H=innerHeight, pw=pop.offsetWidth, ph=pop.offsetHeight;
+  const clampY=y=>Math.max(m,Math.min(y,H-ph-m)), clampX=x=>Math.max(m,Math.min(x,W-pw-m));
+  const cands=[
+    {x:a.right+m, y:clampY(a.top), fit:a.right+m+pw<=W-m},
+    {x:a.left-m-pw, y:clampY(a.top), fit:a.left-m-pw>=m},
+    {x:clampX(a.left), y:a.bottom+m, fit:a.bottom+m+ph<=H-m},
+    {x:clampX(a.left), y:a.top-m-ph, fit:a.top-m-ph>=m}
+  ];
+  let c=cands.find(c=>c.fit);
+  if(!c){
+    const room=[W-a.right,a.left,H-a.bottom,a.top];const k=room.indexOf(Math.max(...room));
+    c=[{x:W-pw-m,y:clampY(a.top)},{x:m,y:clampY(a.top)},{x:clampX(a.left),y:H-ph-m},{x:clampX(a.left),y:m}][k];
+  }
+  pop.style.left=Math.round(c.x)+'px';pop.style.top=Math.round(c.y)+'px';
+}
+/* keyboard focus moves into the pop-up when it opens and returns to the element that opened it when it closes */
+let lastFocus=null;
+function openPop(html,fn){
+  if(!pop.contains(document.activeElement))lastFocus=document.activeElement;
+  pop.innerHTML=html;pop.classList.add('open');anchorFn=fn;pop.scrollTop=0;place();pop.focus({preventScroll:true});
+}
+function closePop(){
+  const had=pop.contains(document.activeElement);
+  pop.classList.remove('open');anchorFn=null;clearSel();
+  if(had&&lastFocus&&document.contains(lastFocus)&&lastFocus!==document.body)lastFocus.focus({preventScroll:true});
+  lastFocus=null;
+}
+function clearSel(){svg.querySelectorAll('.sel').forEach(e=>e.classList.remove('sel'));}
+function clearHL(){svg.querySelectorAll('.hl').forEach(e=>e.classList.remove('hl'));}
+
+function showNode(id){
+  clearSel();const g=svg.querySelector(`.node[data-id="${id}"]`);if(!g)return;g.classList.add('sel');
+  openPop(detailHtml(D[id],id),()=>g.getBoundingClientRect());
+}
+function showContainer(cid){
+  clearSel();const r=svg.querySelector(`.zone[data-cid="${cid}"]`);r.classList.add('sel');
+  const zr=pick(Z.find(z=>z.id===cid).r);
+  openPop(detailHtml(CD[cid],null),()=>{
+    const b=svg.getBoundingClientRect(), s=b.width/1600;
+    const left=b.left+zr[0]*s, top=b.top+zr[1]*s;
+    return {left,top,right:left+zr[2]*s,bottom:top+40*s,width:zr[2]*s,height:40*s};
+  });
+}
+function highlightStep(i){
+  clearHL();
+  stepNodes(i).forEach(id=>svg.querySelector(`.node[data-id="${id}"]`)?.classList.add('hl'));
+  stepEdges(i).forEach(id=>document.getElementById(id)?.classList.add('hl'));
+  svg.querySelector(`.badge[data-step="${i}"]`)?.classList.add('hl');
+}
+function showStepPop(i){
+  clearSel();
+  openPop(stepHtml(i),()=>rectOf(stepNodes(i).map(id=>svg.querySelector(`.node[data-id="${id}"]`)).concat(stepEdges(i).map(id=>document.getElementById(id)))));
+}
+
+/* ======================================================================
+   PLAYER
+   ====================================================================== */
+const prog=$('#prog'), cap=$('#caption'), playBtn=$('#playBtn');
+let cur=-1, playing=false, dur=6500, t0=0, elapsed=0, raf=0;
+STEPS.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b.innerHTML=`<i class="fill"></i><span>${i+1}</span>`;b.addEventListener('click',e=>{e.stopPropagation();pause();go(i,true);});prog.appendChild(b);});
+function progTitles(){
+  [...prog.children].forEach((b,i)=>{const t=stepTitle(i);b.title=(i+1)+'. '+t;b.setAttribute('aria-label','Step '+(i+1)+': '+t);});
+}
+progTitles();
+function renderProg(frac){
+  [...prog.children].forEach((b,i)=>{b.classList.toggle('done',i<cur);b.classList.toggle('cur',i===cur);b.firstChild.style.width=i===cur?(frac*100)+'%':'';});
+}
+function setCaption(){
+  if(cur<0)return;
+  cap.innerHTML=`<b>Step ${cur+1} of ${STEPS.length} · ${esc(stepTitle(cur))}</b><span>${esc(stepShort(cur))}</span><button class="more" type="button" id="capMore">Details</button>`;
+}
+function syncNav(){$('#prevBtn').disabled=cur<=0;$('#nextBtn').disabled=cur>=STEPS.length-1;}
+function go(i,withPop){
+  if(i<0||i>=STEPS.length)return;
+  cur=i;elapsed=0;t0=performance.now();highlightStep(i);setCaption();renderProg(withPop||!playing?1:0);
+  if(withPop)showStepPop(i);else if(pop.classList.contains('open'))closePop();
+  syncNav();writeState();
+}
+function tick(now){
+  if(!playing)return;
+  const frac=Math.min(1,(elapsed+now-t0)/dur);renderProg(frac);
+  if(frac>=1){
+    if(cur>=STEPS.length-1){pause();return;}
+    cur++;elapsed=0;t0=now;highlightStep(cur);setCaption();renderProg(0);syncNav();writeState();
+  }
+  raf=requestAnimationFrame(tick);
+}
+function play(){
+  if(cur<0||cur>=STEPS.length-1){cur=-1;go(0,false);}else{elapsed=0;}
+  playing=true;t0=performance.now();renderProg(0);playBtn.textContent='⏸ Pause';closePop();raf=requestAnimationFrame(tick);
+}
+function pause(){if(playing){elapsed+=performance.now()-t0;}playing=false;cancelAnimationFrame(raf);playBtn.textContent='▶ Play';}
+playBtn.addEventListener('click',e=>{e.stopPropagation();playing?pause():play();});
+$('#prevBtn').addEventListener('click',e=>{e.stopPropagation();pause();go(Math.max(0,cur-1),false);});
+$('#nextBtn').addEventListener('click',e=>{e.stopPropagation();pause();go(Math.min(STEPS.length-1,cur+1),false);});
+document.querySelectorAll('#speedSeg button').forEach(b=>b.addEventListener('click',e=>{
+  e.stopPropagation();
+  document.querySelectorAll('#speedSeg button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
+  const now=performance.now();const frac=(playing?elapsed+now-t0:elapsed)/dur;dur=+b.dataset.ms;elapsed=frac*dur;t0=now;
+}));
+cap.addEventListener('click',e=>{if(e.target.id==='capMore'){e.stopPropagation();pause();showStepPop(cur);}});
+
+/* ======================================================================
+   SHAREABLE STATE  (#pattern=B&step=7; defaults are left out)
+   ====================================================================== */
+function writeState(){
+  const p=[];
+  if(pattern!=='A')p.push('pattern=B');
+  if(cur>=0)p.push('step='+(cur+1));
+  try{history.replaceState(null,'',p.length?'#'+p.join('&'):location.pathname+location.search);}catch(e){}
+}
+function readState(){
+  const h=location.hash.slice(1);
+  if(!/(^|&)(pattern|step)=/.test(h))return;
+  const p=new URLSearchParams(h);
+  if(p.get('pattern')==='B')document.querySelector('#patSeg button[data-pat="B"]').click();
+  const st=parseInt(p.get('step'),10);
+  if(st>=1&&st<=STEPS.length)go(st-1,false);
+  document.getElementById('diagram').scrollIntoView();
+}
+
+/* ======================================================================
+   PATTERN SWITCH
+   ====================================================================== */
+document.querySelectorAll('#patSeg button').forEach(b=>b.addEventListener('click',e=>{
+  e.stopPropagation();
+  document.querySelectorAll('#patSeg button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
+  pattern=b.dataset.pat;svg.dataset.pattern=pattern;document.documentElement.dataset.pattern=pattern;
+  if(pop.classList.contains('open'))closePop();
+  render();progTitles();
+  if(cur>=0){highlightStep(cur);setCaption();}
+  writeState();
+}));
+
+/* ======================================================================
+   INTERACTIONS
+   ====================================================================== */
+function activate(t,e){
+  const node=t.closest('.node');if(node){e.stopPropagation();pause();showNode(node.dataset.id);return true;}
+  const badge=t.closest('.badge');if(badge){e.stopPropagation();pause();go(+badge.dataset.step,true);return true;}
+  if(t.classList.contains('edge-hit')){e.stopPropagation();pause();go(+t.dataset.step,true);return true;}
+  if(t.classList.contains('zone')){e.stopPropagation();pause();showContainer(t.dataset.cid);return true;}
+  return false;
+}
+svg.addEventListener('click',e=>activate(e.target,e));
+svg.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){if(activate(e.target,e))e.preventDefault();}});
+pop.addEventListener('click',e=>{
+  e.stopPropagation();
+  const t=e.target;
+  if(t.closest('[data-close]')){closePop();return;}
+  const c=t.closest('[data-copy]');if(c){copy(S[c.dataset.copy].code,c);return;}
+  const g=t.closest('[data-goto]');if(g){showNode(g.dataset.goto);return;}
+  const s=t.closest('[data-step-go]');if(s&&!s.disabled){go(+s.dataset.stepGo,true);return;}
+});
+document.addEventListener('click',()=>{if(pop.classList.contains('open'))closePop();});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){closePop();return;}
+  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  if(e.key==='ArrowRight'){pause();go(Math.min(STEPS.length-1,cur+1),pop.classList.contains('open'));}
+  if(e.key==='ArrowLeft'&&cur>0){pause();go(cur-1,pop.classList.contains('open'));}
+});
+addEventListener('resize',place);addEventListener('scroll',place,{passive:true});
+document.querySelector('.svg-scroll').addEventListener('scroll',place,{passive:true});
+
+function copy(text,btn){
+  const done=()=>{btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy',1400);};
+  const fallback=()=>{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done();}catch(_){}ta.remove();};
+  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,fallback);}else fallback();
+}
+
+/* ---------- theme ---------- */
+const root=document.documentElement;
+try{const t=localStorage.getItem('refarch-theme');if(t)root.dataset.theme=t;}catch(e){}
+$('#themeBtn').addEventListener('click',()=>{
+  const dark=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme=dark?'light':'dark';
+  try{localStorage.setItem('refarch-theme',root.dataset.theme);}catch(e){}
+});
+
+/* ---------- print / export to PDF ---------- */
+function buildPrint(){
+  const strip=h=>h.replace(/ id="popTitle"/g,'');
+  const view=pattern==='A'?'Pattern A · In-process on the Arango Platform':'Pattern B · Kumo NIM + cuGraph on GPU nodes';
+  let h=`<h2>Appendix: diagram details</h2><p class="sub">Everything the architecture diagram shows in its pop-ups, for the view that was on screen: <b>${esc(view)}</b>. Switch the pattern and export again for the other view.</p><h3 class="pd-h">Run, step by step</h3>`;
+  STEPS.forEach((s,i)=>{h+=`<div class="pd">${strip(stepHtml(i))}</div>`;});
+  h+=`<h3 class="pd-h">Components</h3>`;
+  Object.keys(N).forEach(id=>{if(shown(N[id][8]))h+=`<div class="pd">${strip(detailHtml(D[id],id))}</div>`;});
+  h+=`<h3 class="pd-h">Containers</h3>`;
+  Z.forEach(z=>{if(shown(z.only))h+=`<div class="pd">${strip(detailHtml(CD[z.id],null))}</div>`;});
+  $('#printDetails').innerHTML=h;
+}
+let themeBefore;
+addEventListener('beforeprint',()=>{pause();closePop();buildPrint();themeBefore=root.dataset.theme;root.dataset.theme='light';});
+addEventListener('afterprint',()=>{if(themeBefore===undefined)delete root.dataset.theme;else root.dataset.theme=themeBefore;$('#printDetails').innerHTML='';});
+$('#pdfBtn').addEventListener('click',e=>{e.stopPropagation();window.print();});
+
+render();
+syncNav();
+readState();
+})();
+</script>
+</body>
+</html>
